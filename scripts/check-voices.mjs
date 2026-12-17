@@ -45,31 +45,26 @@ try {
   await page.goto(file.href)
   assert.match(await page.title(), /^Chess\.kawaii\b/)
   const profiles = []
-  for (const group of ['club', 'guests']) {
-    const tab = action('group', group)
-    await tab.waitFor()
-    if (await tab.isEnabled()) await tab.click()
-    const ids = await action('coach').evaluateAll(cards => cards.map(card => card.dataset.id))
-    assert.equal(ids.length, group==='club'?4:5, group)
-    for (const id of ids) {
-      assert.ok(id, 'Missing coach ID')
-      const card = action('coach', id)
-      await card.click()
-      const profile = await opponent()
-      await verifyLabel(card, profile)
-      const bubble = page.locator('.bubble:visible')
-      await bubble.waitFor()
-      const greeting = (await bubble.getAttribute('aria-label') || await bubble.innerText()).trim()
-      assert.ok(greeting, `No greeting for ${id}`)
-      profiles.push({ group, id, greeting, ...profile })
-    }
+  const ids = await action('coach').evaluateAll(cards => cards.map(card => card.dataset.id))
+  assert.equal(ids.length, 9)
+  for (const id of ids) {
+    assert.ok(id, 'Missing coach ID')
+    const card = action('coach', id)
+    await card.click()
+    const profile = await opponent()
+    await verifyLabel(card, profile)
+    const bubble = page.locator('.bubble:visible')
+    await bubble.waitFor()
+    const greeting = (await bubble.getAttribute('aria-label') || await bubble.innerText()).trim()
+    assert.ok(greeting, `No greeting for ${id}`)
+    profiles.push({ id, greeting, ...profile })
   }
   for (const field of ['id', 'name', 'elo', 'greeting']) {
     assert.equal(new Set(profiles.map(p => compact(p[field]))).size, profiles.length, `Duplicate ${field}`)
   }
   console.log('OK:',profiles.length,'coach cards match player names and ratings, distinct greetings')
 
-  const guest = profiles.find(p => p.group === 'guests')
+  const guest = profiles[0]
   const expected = { name: guest.name, elo: guest.elo }
   await action('coach', guest.id).click()
   await action('side', 'w').click()

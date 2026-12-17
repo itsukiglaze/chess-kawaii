@@ -13,9 +13,8 @@ function setGuest(id,data={}) {
     image:validImage(data.image)?data.image:'',
   })
 }
-for(const [id,t] of Object.entries(trainers)) {
-  if(t.group!=='guests') continue
-  originalNames.set(id,t.name)
+for(const [id] of Object.entries(trainers)) {
+  originalNames.set(id,trainers[id].name)
   let stored
   try { stored=JSON.parse(localStorage.getItem(storageKey(id))) } catch {}
   setGuest(id,stored||{})
@@ -47,7 +46,7 @@ export function editProfile(id,renderDefault,greeting,onChange) {
   if(!current) return
   const original=originalNames.get(id)
   let picture=current.image
-  showModal('Карточка гостя',`
+  showModal('Карточка тренера',`
     <form id="profile">
       <div class="guest-row">
         <div id="guest-preview" class="${id}"></div>

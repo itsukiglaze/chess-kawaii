@@ -8,7 +8,7 @@ import { animateSpeech } from './speech.js'
 import { kafkaFinale, stopFinale } from './kafka-finale.js'
 import { editProfile, guestGreeting } from './profile.js'
 import { interactions, moodAfterMove, tapSequence } from './expressions.js'
-import { $, icon, cat, stars, trainers, groups, themes, formats, enableSound, sound, showModal, closeModal, toast, delay } from './ui.js'
+import { $, icon, cat, stars, trainers, themes, formats, enableSound, sound, showModal, closeModal, toast, delay } from './ui.js'
 import { analyzeGame, barFillPercent, formatEval, markClasses, renderEvalGraph, reviewComment, reviewEvalAt, terminalEval, toWhiteEval } from './review.js'
 import licenses from './licenses.js'
 
@@ -30,7 +30,6 @@ const engine = new Engine()
 const other = color=>color==='w'?'b':'w'
 const trainer = ()=>trainers[config.id]
 const line = event=>say(config.id,event)
-const groupSelection = {club:'monika',guests:'alya'}
 const jokes = {}, compliments={}, specials={}
 let reaction='neutral', boardMood='neutral', analysisMood='focus'
 let greeting=line('intro'), previousMove='', repeated=false, warned=false
@@ -184,22 +183,18 @@ function renderSetup() {
   view=human
   time={w:config.minutes*60000,b:config.minutes*60000}
   $('#heading').innerHTML=`${stars}<h1>Выберите тренера</h1>${stars}`
-  const group=trainer().group
-  groupSelection[group]=config.id
   const aside=interactions[config.id]?.tap[reaction]
   speech(aside||guestGreeting(config.id,greeting), config.id, reaction)
-  $('#groups').innerHTML=Object.entries(groups).map(([id,g])=>
-    `<button data-action="group" data-id="${id}" aria-pressed="${id===group}">${icon(g.icon)}${g.name}</button>`).join('')
-    +(group==='guests'?btn('profile','Pencil','Изменить карточку гостя'):'')
-  $('#coaches').innerHTML=Object.entries(trainers).filter(([,t])=>t.group===group).map(([id,t])=>
+  $('#coaches').innerHTML=Object.entries(trainers).map(([id,t])=>
     `<button data-action="coach" data-id="${id}" aria-pressed="${id===config.id}" class="coach ${id}" aria-label="${t.name}, около ${t.elo} Эло">
       <span class="art">${icon(t.icon,'motif')}${portrait(id,'neutral','card')}</span>
-      <span class="card-label"><strong title="${t.name}">${t.name}</strong><span title="Примерный рейтинг Эло">${t.elo} <small>Эло</small></span></span>
+      <span class="card-label"><strong title="${t.name}">${t.name}</strong><span title="Примерный рейтинг Эло">${t.elo}</span></span>
       ${id===config.id?`<span class="badge">${icon('Check')}</span>`:''}
     </button>`).join('')
   const sides={w:'Белые',random:'Случайный цвет',b:'Чёрные'}
   $('#sides').innerHTML=Object.entries(sides).map(([id,name])=>
     `<button data-action="side" data-id="${id}" aria-label="${name}" title="${name}" aria-pressed="${config.side===id}">${id==='random'?icon('Shuffle'):glyph(id,'p')}</button>`).join('')
+    +btn('profile','Pencil','Изменить карточку тренера')
 }
 function render(animate=false) {
   document.body.dataset.page=phase
@@ -785,11 +780,6 @@ const actions={
   close:closeModal,
   'open-game'({n}) { if(phase!=='game') restore(archive[n]) },
   side({id}) { clearEgg(); config.side=id; save('prefs',config); render(); playSound('choose') },
-  group({id}) {
-    if(id===trainer().group) return
-    clearEgg()
-    coachSelect(groupSelection[id])
-  },
   profile(){ editProfile(config.id,defaultPortrait,greeting,()=>{reaction='neutral';render()}) },
   react(){
     if(phase!=='setup'||eggActive) return

@@ -40,13 +40,13 @@ export function defaultPortrait(id, mood='neutral') {
 }
 
 export function portrait(id, mood='neutral', role='icon') {
+  const picture=guestImage(id)
+  if(picture) return `<svg class="portrait custom" aria-hidden="true" viewBox="0 0 100 100"><image width="100" height="100" href="${picture}"/></svg>`
   if (role!=='icon' || mood!=='neutral') {
     const rig=clubPortrait(id,mood,role,shapes[id]?.[1])
     if (rig) return rig
   }
-  const picture=guestImage(id)
-  if(!picture && id==='kafka' && role!=='icon') return kafkaPortrait(mood,role)
-  if(!picture && role!=='icon' && isGuest(id)) return guestPortrait(id,mood,role)
-  if(!picture) return defaultPortrait(id,mood)
-  return `<svg class="portrait custom" aria-hidden="true" viewBox="0 0 100 100"><image width="100" height="100" href="${picture}"/></svg>`
+  if(id==='kafka' && role!=='icon') return kafkaPortrait(mood,role)
+  if(role!=='icon' && isGuest(id)) return guestPortrait(id,mood,role)
+  return defaultPortrait(id,mood)
 }

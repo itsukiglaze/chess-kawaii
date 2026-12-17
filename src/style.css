@@ -164,7 +164,7 @@ h1,h2{font-size:clamp(24px,2.15vw,30px);font-weight:1000;line-height:1.13;letter
 .bubble{width:58.5%;position:relative;background:#fffafa;color:#353139;border-radius:18px;padding:15px 17px;font-size:clamp(15px,1.18vw,17px);font-weight:750;line-height:1.37;box-shadow:0 3px 1px #0d07161c;overflow-wrap:anywhere;margin-bottom:3px}
 .bubble:before{content:"";position:absolute;left:-12px;top:54%;width:18px;height:19px;background:inherit;clip-path:polygon(100% 0,100% 100%,55% 91%,21% 73%,0% 49%,23% 48%,54% 37%,76% 21%)}
 #setup,#live{display:flex;flex-direction:column;flex:1;min-height:0;gap:var(--space)}
-#coaches{display:grid;flex:1;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:clamp(10px,1.6vh,16px);min-height:0}
+#coaches{display:grid;flex:1;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:clamp(7px,1.1vh,11px);min-height:0}
 .monika{--avatar:#95cdaa;--wash:#45685e;--tint:#a8dbb4}
 .sayori{--avatar:#a3d7ee;--wash:#3e5975;--tint:#aad7fc}
 .natsuki{--avatar:#efadc6;--wash:#774963;--tint:#ffb2d1}
@@ -180,21 +180,23 @@ h1,h2{font-size:clamp(24px,2.15vw,30px);font-weight:1000;line-height:1.13;letter
 .natsuki .art .motif{top:8px}
 .avatar.natsuki .portrait{transform:scale(1.05) translateY(-8%)}
 .coach:hover .portrait{transform:scale(1.045)}
-.art .motif{position:absolute;left:12px;top:13px;height:21px;width:21px;color:var(--tint);opacity:.65;transform:rotate(-12deg)}
-.monika .art .motif{fill:currentColor;opacity:.6;width:18px}
-.badge{position:absolute;right:9px;top:9px;border-radius:50%;background:var(--green);color:#22351c;width:24px;height:24px;display:grid;place-content:center;box-shadow:0 1px 4px #1c251428}
-.badge .icon{width:16px;height:16px;stroke-width:3.6}
-.card-label{height:clamp(34px,4.8vh,46px);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(10px,1.1vw,16px);width:100%;gap:3px}
-.card-label strong{font-size:clamp(15px,1.27vw,18px);font-weight:900;letter-spacing:-.25px}
-.card-label>span{font-size:clamp(12px,1vw,14px);font-weight:800;color:var(--tint)}
-.card-label small{font-size:.92em;font-weight:750}
+.art .motif{position:absolute;left:8px;top:8px;height:16px;width:16px;color:var(--tint);opacity:.65;transform:rotate(-12deg)}
+.monika .art .motif{fill:currentColor;opacity:.6;width:14px}
+.badge{position:absolute;right:6px;top:6px;border-radius:50%;background:var(--green);color:#22351c;width:20px;height:20px;display:grid;place-content:center;box-shadow:0 1px 4px #1c251428}
+.badge .icon{width:13px;height:13px;stroke-width:3.6}
+.card-label{height:clamp(28px,3.7vh,36px);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(7px,.8vw,10px);width:100%;gap:3px}
+.card-label strong{font-size:clamp(13px,1.02vw,15px);font-weight:900;letter-spacing:-.25px}
+.card-label>span{font-size:clamp(11px,.86vw,13px);font-weight:800;color:var(--tint)}
+.card-label small{display:none}
 .side-row{display:flex;justify-content:space-between;align-items:center;font-weight:850;font-size:17px}
-#sides{display:flex;gap:8px}
-#sides button{height:clamp(40px,5.3vh,48px);width:54px;background:#403e46;border-radius:10px;border:2px solid transparent}
+#sides{display:flex;gap:7px}
+#sides button{height:clamp(38px,5vh,46px);width:48px;background:#403e46;border-radius:10px;border:2px solid transparent}
 #sides button:hover{background:#56535d}
 #sides [aria-pressed="true"]{background:#464f39;border-color:var(--green)}
-#sides svg{width:34px;height:34px}
-#sides .icon{width:22px;height:22px;color:#e0dce5}
+#sides [data-action="profile"]{width:40px;margin-left:2px;color:#c3bec9}
+#sides [data-action="profile"]:hover{color:var(--pink)}
+#sides svg{width:32px;height:32px}
+#sides .icon{width:20px;height:20px;color:#e0dce5}
 #sides [data-id=b] svg{filter:drop-shadow(0 0 1px #fff9)}
 .primary,.secondary,.red{border-radius:13px;min-height:44px;padding:0 12px;font-weight:900;gap:10px}
 .primary{background:linear-gradient(#91cc52,#7dba43);box-shadow:0 4px 0 #568231,0 5px 9px #14110d27,inset 0 1px 0 #fff4;font-size:clamp(19px,1.7vw,23px);color:#fff;text-shadow:0 2px 0 #4c752d85;min-height:clamp(49px,6.5vh,64px);margin-bottom:4px;letter-spacing:.05px;font-weight:1000}
@@ -297,7 +299,7 @@ details{font-size:14px}
 summary{cursor:pointer}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub);font-size:12px}
 #toast{position:fixed;z-index:10;bottom:24px;left:50%;transform:translateX(-50%);background:#fff9fb;color:#302b34;padding:12px 24px;font-weight:800;border-radius:14px;text-align:center;width:max-content;max-width:92vw;box-shadow:0 3px 20px #1c182842}
-.just{display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;position:absolute;inset:0;background:#fee4ee;color:#231022;border:5px double #edbfd4;font-weight:900}
+.just{display:flex;flex-direction:column;gap:8px;padding:6px;text-align:center;font-size:clamp(12px,1vw,14px);align-items:center;justify-content:center;position:absolute;inset:0;background:#fee4ee;color:#231022;border:4px double #edbfd4;font-weight:900}
 .just b{color:#fff;text-shadow:2px 0 #b84d96,-2px 0 #b84d96,0 2px #b84d96,0 -2px #b84d96}
 .glitch #heading{text-shadow:2px 0 #ff72b0,-2px 0 #69f2fb}
 .glitch .bubble{font-family:monospace;background:#ffe6ef;text-align:center}
@@ -318,15 +320,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub);font-size:12px}
  .brand svg{width:36px}
  .bubble{font-size:14px;padding:10px 13px;border-radius:13px}
  h1{font-size:23px}
- .card-label{height:31px;padding:0 10px}
- .card-label strong{font-size:15px}
- .card-label>span{font-size:12px}
+ .card-label{height:27px;padding:0 7px}
+ .card-label strong{font-size:13px}
+ .card-label>span{font-size:11px}
  .primary{min-height:46px;font-size:19px}
  .side-row{font-size:16px}
- #sides button{height:36px;width:48px}
+ #sides button{height:36px;width:44px}
+ #sides [data-action="profile"]{width:36px}
  .secondary{min-height:38px;font-size:14px;padding:0 7px}
  .move-head,.nav-moves,.nav-moves button{min-height:34px;height:34px}
- .art .motif{width:16px;left:9px;top:8px}
+ .art .motif{width:14px;left:6px;top:6px}
  .tool .icon,.secondary svg{height:19px;width:19px}
 }
 @media(min-width:821px) and (max-width:900px) {
@@ -354,14 +357,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub);font-size:12px}
  #intro{height:21%;margin-top:9px;min-height:113px}
  .bubble{padding:12px 13px;font-size:15px;border-radius:14px}
  .art .portrait{max-width:94%}
- .art .motif{width:17px;left:9px;top:8px}
- .badge{width:20px;height:20px;right:7px;top:7px}
- .badge .icon{width:14px}
- .card-label{padding:0 11px;height:37px}
- .card-label strong{font-size:16px}
- .card-label>span{font-size:13px}
+ .art .motif{width:14px;left:6px;top:6px}
+ .badge{width:18px;height:18px;right:5px;top:5px}
+ .badge .icon{width:12px}
+ .card-label{padding:0 7px;height:28px}
+ .card-label strong{font-size:13px}
+ .card-label>span{font-size:11px}
  .side-row{font-size:16px}
- #sides button{width:48px}
+ #sides button{width:44px}
+ #sides [data-action="profile"]{width:36px}
  .primary{font-size:19px;min-height:51px}
  body:not([data-page="setup"]) #panel{height:auto;min-height:315px;padding:13px 14px}
  body:not([data-page="setup"]) h1{font-size:19px}
@@ -399,11 +403,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub);font-size:12px}
  :root{--pad:14px;--space:12px}
  .top{gap:5px;width:calc(100% - 22px)}
  .bubble{font-size:14px;padding:11px}
- .card-label{padding:0 9px;height:34px}
- .card-label strong{font-size:15px}
- .card-label>span{font-size:12px}
- .art .motif{left:8px;top:6px;width:15px}
- #sides button{width:44px;height:40px}
+ .card-label{padding:0 6px;height:26px}
+ .card-label strong{font-size:12px}
+ .card-label>span{font-size:10.5px}
+ .art .motif{left:5px;top:5px;width:12px}
+ #sides button{width:40px;height:38px}
+ #sides [data-action="profile"]{width:34px}
  h1{font-size:21px}
  .stars{width:24px}
  dialog{padding:17px}
@@ -417,7 +422,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub);font-size:12px}
  .bubble{font-size:13px}
  .art .motif{display:none}
  .brand{font-size:21px}
- #sides button{width:37px}
+ #sides button{width:35px}
+ #sides [data-action="profile"]{width:32px}
  .record{font-size:13px}
  .secondary{font-size:13px}
  #heading .stars{width:18px}
@@ -434,11 +440,6 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub);font-size:12px}
 @media(prefers-reduced-motion:reduce){
  *,*:before,*:after{transition:none!important;animation:none!important}
  }
-#groups{flex:none;display:flex;gap:4px;background:#222126;padding:4px;border-radius:12px}
-#groups button{flex:1;min-height:34px;gap:7px;border-radius:9px;color:var(--sub);font-size:15px;font-weight:850}
-#groups button:hover{color:#fff;background:#ffffff08}
-#groups [aria-pressed=true]{color:var(--pink);background:#44353f;box-shadow:0 1px 3px #08061026}
-#groups .icon{width:18px;height:18px}
 body[data-page=setup] #intro{height:calc(var(--height)*.202);border-bottom:none;margin-bottom:0}
 #setup{gap:calc(var(--space)*.82)}
 .alya,.vera{--avatar:#abc4e2;--wash:#485c81;--tint:#c1ddff}
@@ -459,8 +460,6 @@ body[data-page=setup] #intro{height:calc(var(--height)*.202);border-bottom:none;
 .chat-topics button[aria-pressed=true]{background:#5e4859}
 .chat small{display:block;text-align:center;color:var(--sub);margin-top:13px}
 @media(max-height:740px),(max-width:980px){
- #groups button{min-height:28px;font-size:14px}
- #groups .icon{height:16px;width:16px}
  .bubble:has(.score-summary){font-size:13px;padding:9px 11px}
  .move-head{padding:0 9px;gap:7px}
  .move-head button{font-size:13px;padding:4px 7px}
@@ -478,8 +477,6 @@ body[data-page=setup] #intro{height:calc(var(--height)*.202);border-bottom:none;
  .chat-topics .secondary{font-size:13px}
  .bubble:has(.score-summary){padding:8px;font-size:13px}
  }
-#groups .tool{flex:none;height:auto;width:35px}
-#groups .tool:hover{color:var(--pink)}
 .card-label strong{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .card-label>span{flex-shrink:0}
 #profile{display:flex;flex-direction:column;gap:14px}
@@ -498,12 +495,6 @@ body[data-page=setup] #intro{height:calc(var(--height)*.202);border-bottom:none;
 #profile .secondary{margin-bottom:4px}
 #panel .art .custom{height:100%;bottom:0}
 .speaker .custom,.chat .custom{max-width:100%;border-radius:13px}
-@media(max-width:370px){
- #groups button{gap:3px;font-size:13px}
- #groups .tool{width:28px}
- #groups .icon{width:14px}
- #groups .tool .icon{width:16px}
- }
 .chat-topics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .chat-topics button{min-height:50px}
 .chat-topics button[data-id=special]{color:#ffcee0;background:#503949}

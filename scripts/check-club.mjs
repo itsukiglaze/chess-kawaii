@@ -20,8 +20,6 @@ const club=['monika','sayori','natsuki','yuri']
 try {
   await page.goto(url)
   for(const id of [...guests,...club]) {
-    if(id===guests[0]) await act('group','guests')
-    if(id===club[0]) await act('group','club')
     await act('coach',id)
     const movement=await stage.evaluate(svg=>{
       const head=svg.querySelector('.club-head,.guest-head')

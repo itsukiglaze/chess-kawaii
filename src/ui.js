@@ -29,20 +29,16 @@ export const stars = `<svg class="stars" viewBox="0 0 36 32" aria-hidden="true" 
   <path d="M22 1q1 12 11 13-10 1-11 13-1-12-11-13Q21 13 22 1ZM7 16q1 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8Z"/>
 </svg>`
 
-export const groups = {
-  club: {name:'Литклуб',icon:'BookOpen'},
-  guests: {name:'Гости клуба',icon:'Sparkles'},
-}
 export const trainers = {
-  monika: { name:'Моника', elo:2200, icon:'Heart', group:'club' },
-  sayori: { name:'Сайори', elo:600, icon:'Sun', group:'club' },
-  natsuki: { name:'Нацуки', elo:1000, icon:'CakeSlice', group:'club' },
-  yuri: { name:'Юри', elo:1500, icon:'BookOpen', group:'club' },
-  alya: {name:'Аля', elo:1950, icon:'Snowflake', group:'guests'},
-  masha: {name:'Маша', elo:800, icon:'Flower2', group:'guests'},
-  miku: {name:'Мику', elo:1200, icon:'Headphones', group:'guests'},
-  teto: {name:'Тэто', elo:1750, icon:'Music2', group:'guests'},
-  kafka: {name:'Кафка', elo:1600, icon:'Glasses', group:'guests'},
+  sayori: { name:'Сайори', elo:600, icon:'Sun' },
+  masha: { name:'Маша', elo:800, icon:'Flower2' },
+  natsuki: { name:'Нацуки', elo:1000, icon:'CakeSlice' },
+  miku: { name:'Мику', elo:1200, icon:'Headphones' },
+  yuri: { name:'Юри', elo:1500, icon:'BookOpen' },
+  kafka: { name:'Кафка', elo:1600, icon:'Glasses' },
+  teto: { name:'Тэто', elo:1750, icon:'Music2' },
+  alya: { name:'Аля', elo:1950, icon:'Snowflake' },
+  monika: { name:'Моника', elo:2200, icon:'Heart' },
 }
 export const formats = { 0:'Без времени', 3:'3 минуты', 5:'5 минут', 10:'10 минут', 15:'15 минут', 30:'30 минут' }
 export const themes = { green:'Классика', purple:'Сирень', blue:'Океан', brown:'Орех' }

@@ -1,33 +1,13 @@
 .kafka{--avatar:#bc7191;--wash:#622e50;--tint:#ffdb95}
-#coaches:has(.kafka){
-  grid-template-rows:repeat(2,minmax(0,1fr)) minmax(0,.64fr);
-  gap:clamp(7px,1.2vh,13px)
-}
-#coaches .coach.kafka{
-  grid-column:1 / -1;
-  flex-direction:row;
-  background:linear-gradient(108deg,#51253e,#713251 51%,#402339);
-}
 .coach.kafka .art{
-  position:absolute;inset:0;height:100%;background-color:transparent;
+  background-color:#51253e;
   background-image:linear-gradient(18deg,transparent 47%,#ff88a83b 47.5%,transparent 48%),
     linear-gradient(-12deg,transparent 35%,#ffa47550 35.5%,transparent 36%),
-    radial-gradient(ellipse at 73% 55%,#fac2bc66,transparent 42%);
+    radial-gradient(ellipse at 54% 58%,#fac2bc55,transparent 48%),
+    linear-gradient(135deg,#51253e,#713251 55%,#402339);
   background-size:100% 100%;background-position:center
 }
-.coach.kafka .portrait{height:115%;bottom:-14%;max-width:45%;right:12%}
-#panel .coach.kafka .custom{right:13%;border-radius:8px}
-.coach.kafka .art .motif{display:block;top:50%;left:5%;width:8%;height:auto;transform:translateY(-50%) rotate(-13deg);opacity:1}
-.coach.kafka .card-label{
-  position:relative;flex-direction:column;align-items:flex-start;justify-content:center;
-  padding-left:17%;height:100%;gap:0;text-shadow:0 1px 3px #290e27
-}
-.coach.kafka .card-label strong{max-width:39%;font-size:clamp(17px,2.45vh,22px)}
-.coach.kafka .card-label>span{font-size:clamp(12px,1.7vh,15px)}
-.coach.kafka .badge{top:50%;transform:translateY(-50%);right:4%}
-@media(max-height:710px){
-  #coaches:has(.kafka) .coach:not(.kafka) .card-label{height:27px}
-}
+.coach.kafka .portrait{height:105%;bottom:-5%;max-width:96%}
 .kafka .guest-portrait{--bow:kafka-bow;--look:4deg;--beat:4.85s;--start:-1.95s;--swing:4deg}
 @media(prefers-reduced-motion:no-preference){
   .kafka-portrait .lens-light{animation:lens-sweep 5s ease-in-out infinite}
