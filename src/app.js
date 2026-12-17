@@ -9,6 +9,7 @@ import { kafkaFinale, stopFinale } from './kafka-finale.js'
 import { editProfile, guestGreeting } from './profile.js'
 import { interactions, moodAfterMove, tapSequence } from './expressions.js'
 import { $, icon, cat, stars, trainers, groups, themes, formats, enableSound, sound, showModal, closeModal, toast, delay } from './ui.js'
+import { analyzeGame, barFillPercent, formatEval, markClasses, renderEvalGraph, reviewComment, reviewEvalAt, terminalEval, toWhiteEval } from './review.js'
 import licenses from './licenses.js'
 
 // Keep existing local games and preferences after the Chess.kawaii rename.
@@ -22,7 +23,7 @@ function save(k, data) {
 // Resume games from the previous build at exactly the same strength.
 const formerGuests={vera:['alya','Вера'],lida:['masha','Лида'],rina:['miku','Рина'],zoya:['teto','Зоя']}
 const coachId=id=>formerGuests[id]?.[0]??id
-const config = { id:'alya', side:'w', minutes:0, theme:'green', sound:true, coords:true, marks:true, ...load('prefs',{}) }
+const config = { id:'alya', side:'w', minutes:0, theme:'green', sound:true, coords:true, marks:true, evalBar:true, ...load('prefs',{}) }
 config.id=coachId(config.id)
 const archive = load('games',[])
 const engine = new Engine()
@@ -37,8 +38,11 @@ let waitLine='', finishedLine='', beforeHint=''
 const playSound = type=>config.sound && sound(type,config.id)
 const thinking = ()=>phase==='game' && game.turn()!==human
 const compact = ()=>matchMedia('(max-width: 820px)').matches
+const liveEvalCache = new Map()
 let phase='setup', game=new Chess(), log=[], human='w', view='w', time={}, tickAt=0,
-  hint='', pending='', reply='', cursor=0, result=null, serial=0, retry=false, egg=0, eggTimer, eggActive=false
+  hint='', pending='', reply='', cursor=0, result=null, serial=0, retry=false, egg=0, eggTimer, eggActive=false,
+  review=null, reviewSummary=false, reviewProgress={done:0,total:0}, activeRecord=null, evalTimer=null
+const positionKey = (n = log.length) => log.slice(0, n).map(m => m.lan).join(' ')
 const renderBoard = createBoard({
   onMove: requestMove,
   onSetup: ()=>{ toast('Выберите тренера и нажмите «Начать партию»'); $('#panel').scrollIntoView({block:'nearest'}) },
@@ -86,14 +90,49 @@ function player(c) {
     </div>
     ${c===view && phase!=='setup'?btn('flip','ArrowDownUp','Перевернуть доску'):''}${clock}`
 }
+function updateEvalBar() {
+  const bar=$('#eval-bar')
+  if(!bar) return
+  if(phase==='setup' || !config.evalBar) { bar.hidden=true; return }
+  bar.hidden=false
+  bar.dataset.view=view
+  let data=review ? reviewEvalAt(review, cursor) : liveEvalCache.get(positionKey(cursor))
+  if(!data) {
+    if(cursor===0) data={cp:0, mate:null}
+    else if(cursor===log.length && game.isGameOver()) data=terminalEval(game)
+  }
+  const pct=data ? barFillPercent(data.cp, data.mate) : 50
+  bar.style.setProperty('--eval', pct.toFixed(1)+'%')
+  bar.dataset.side=pct>=50 ? 'w' : 'b'
+  bar.querySelector('.eval-score').textContent=data ? formatEval(data.cp, data.mate) : '—'
+}
+function scheduleLiveEval() {
+  clearTimeout(evalTimer)
+  if(!config.evalBar || phase!=='game' || thinking() || pending || cursor!==log.length || !engine.ready || !log.length) return
+  const key=positionKey(cursor)
+  if(liveEvalCache.has(key)) return
+  const id=serial
+  evalTimer=setTimeout(async ()=>{
+    if(id!==serial || !config.evalBar || phase!=='game' || thinking() || pending || cursor!==log.length) return
+    try {
+      const {lines}=await engine.search(game.fen(),{moves:log.map(m=>m.lan),timeMs:150})
+      if(id!==serial || !lines?.[0]) return
+      liveEvalCache.set(key, toWhiteEval(game.turn(), lines[0]))
+      if(positionKey(cursor)===key) updateEvalBar()
+    } catch {}
+  }, 140)
+}
 function drawBoard(animate=false) {
   stopFinale()
   let position=game
   const past=cursor!==log.length
   if(past) position=cursor ? new Chess(log[cursor-1].after) : new Chess()
   const mode=phase==='setup'?'setup':phase==='game'&&!thinking()&&!past?'active':'blocked'
+  const mark=review && cursor>0 ? review.plies[cursor-1]?.mark || '' : ''
   renderBoard(position, { view, mode, coords:config.coords, marks:config.marks,
-    last:log[cursor-1], animate, hint:past && phase==='game'?'':hint })
+    last:log[cursor-1], mark, markClass:mark ? markClasses[mark] : '',
+    animate, hint:past && phase==='game'?'':hint })
+  updateEvalBar()
   $('#top-player').innerHTML=player(other(view))
   $('#bottom-player').innerHTML=player(view)
 }
@@ -171,8 +210,18 @@ function render(animate=false) {
   drawBoard(animate)
 }
 function currentMood() {
-  if(pending==='review' || pending==='hint') return 'focus'
+  if(pending==='review' || pending==='reviewAll' || pending==='hint') return 'focus'
   if(hint && (phase!=='game'||cursor===log.length)) return phase==='game'?'focus':analysisMood
+  if(review && !reviewSummary && cursor>0 && cursor<=log.length) {
+    const m=log[cursor-1], mark=review.plies[cursor-1]?.mark
+    if(m?.color===human) {
+      if(mark==='!') return 'joy'
+      if(mark==='?!') return 'focus'
+      if(mark==='?') return 'sad'
+      if(mark==='??') return 'surprise'
+    }
+    return 'neutral'
+  }
   if(cursor!==log.length) return 'neutral'
   if(result) {
     if(result.code==='½–½') return 'shy'
@@ -186,6 +235,29 @@ function currentMood() {
   }
   return reaction
 }
+function renderReviewCard() {
+  if(pending==='reviewAll') {
+    const pct=reviewProgress.total ? Math.round(reviewProgress.done*100/reviewProgress.total) : 0
+    return `<div class="review-card review-progress">
+      <div class="review-meta"><span class="review-progress-text">Анализ ходов: ${reviewProgress.done} / ${reviewProgress.total}</span><b>${pct}%</b></div>
+      <div class="progress-track"><div class="review-progress-fill" style="width:${pct}%"></div></div>
+    </div>`
+  }
+  if(!review) return ''
+  const t=review.tally[human]
+  const counts=[['!',t['!']],['?!',t['?!']],['?',t['?']],['??',t['??']]].filter(([,n])=>n>0)
+    .map(([m,n])=>`<span class="tally ${markClasses[m]}">${m} <b>${n}</b></span>`).join('')
+  return `<div class="review-card">
+    <div class="review-meta">
+      <div class="acc-group">
+        <span class="acc white" title="Точность белых"><i></i>${review.accuracy.w}%</span>
+        <span class="acc black" title="Точность чёрных"><i></i>${review.accuracy.b}%</span>
+      </div>
+      <div class="tally-group">${counts || '<span class="tally clean">Без ошибок</span>'}</div>
+    </div>
+    ${renderEvalGraph(review, cursor)}
+  </div>`
+}
 function renderLive() {
   const done=phase!=='game', past=cursor!==log.length
   const title = done ? (phase==='review'?'Просмотр партии':result.title) :
@@ -193,20 +265,30 @@ function renderLive() {
     game.inCheck()?'Вам шах!':'Ваш ход'
   $('#heading').innerHTML=`${stars}<h1>${title}</h1>${stars}`
   const canReview=log.some(m=>m.color===human)
+  const canFullReview=done && log.length>0
   const summary=done?`${phase==='review'?result.title+' · ':''}${result.code} · ${result.reason}`:''
-  const info=done ? (pending==='review'?waitLine:hint?reply:
-    `<b class="score-summary">${summary}</b>${finishedLine}`) :
+  const reviewNote=done && review ? reviewComment(review, log, cursor, human, config.id, reviewSummary) : ''
+  const info=done ? (pending==='review'?waitLine : pending==='reviewAll'?`Разбираю партию… (${reviewProgress.done} из ${reviewProgress.total})` : hint?reply:
+    `<b class="score-summary">${summary}</b>${reviewNote||finishedLine}`) :
     past ? 'Сейчас ты смотришь прошлые ходы. Вернёмся к партии?' :
     retry ? 'Не удалось получить ход. Попробуем ещё раз?' :
     thinking() || pending==='hint' ? waitLine : reply
   speech(info,config.id,currentMood())
-  const san=(m,n)=>m ? `<button class="san ${cursor===n?'current':''}" data-action="jump" data-n="${n}">${m.san}</button>` : ''
+  const san=(m,n)=>{
+    if(!m) return ''
+    const mark=review?.plies?.[n-1]?.mark || ''
+    const badge=mark ? `<em class="mark ${markClasses[mark]}">${mark}</em>` : ''
+    return `<button class="san ${cursor===n?'current':''}" data-action="jump" data-n="${n}"><span>${m.san}</span>${badge}</button>`
+  }
   let rows=''
   for(let i=0;i<log.length;i+=2) {
     rows+=`<div class="line"><b>${1+i/2}.</b>${san(log[i],i+1)}${san(log[i+1],i+2)}</div>`
   }
+  const fullLabel=pending==='reviewAll' ? `Остановить (${reviewProgress.done}/${reviewProgress.total})` :
+    review ? 'Обновить разбор' : 'Разобрать всю партию'
   const controls = done ?
-    `<div class="game-actions">
+    `<div class="game-actions review-actions">
+      ${canFullReview?`<button class="secondary full-review" data-action="review-all" ${pending && pending!=='reviewAll'?'disabled':''}>${icon('ChartNoAxesColumn')}<span>${fullLabel}</span></button>`:''}
       ${canReview?`<button class="secondary" data-action="analyse" ${pending?'disabled':''}>${icon('Lightbulb')}${hint?'Скрыть совет':'Разбор хода'}</button>`:''}
       <button class="secondary" data-action="pgn">${icon('Download')}Скачать PGN</button></div>
      <button class="primary" data-action="menu">${icon('RotateCcw')}Новая партия</button>` :
@@ -221,6 +303,7 @@ function renderLive() {
   $('#live').innerHTML=`<section class="notation">
     <div class="move-head">${icon('List')}Ходы <span>${formats[config.minutes]}</span>
       ${done?'':`<button data-action="talk" ${thinking()||pending||past?'disabled':''}>${icon('MessagesSquare')}Поговорить</button>`}</div>
+    ${renderReviewCard()}
     <div class="moves">${rows||'<div class="empty">Здесь появятся ходы партии</div>'}</div>
     <div class="nav-moves">
       ${btn('first','ChevronsLeft','Начало',cursor?'':'disabled')}
@@ -234,6 +317,7 @@ function renderLive() {
 }
 function jump(n) {
   if(phase!=='game') cancel()
+  reviewSummary=false
   cursor=Math.max(0,Math.min(log.length,n))
   render()
 }
@@ -247,12 +331,14 @@ async function analyse() {
   const position=new Chess(log[at].before)
   const id=++serial
   cursor=at
+  reviewSummary=false
   pending='review'
   waitLine=line('hintWait')
   render()
   try {
-    const {best}=await engine.search(position.fen(),{moves:log.slice(0,at).map(m=>m.lan),timeMs:600})
+    const {best, lines}=await engine.search(position.fen(),{moves:log.slice(0,at).map(m=>m.lan),timeMs:600})
     if(id!==serial) return
+    if(lines?.[0]) liveEvalCache.set(positionKey(at), toWhiteEval(position.turn(), lines[0]))
     const played=log[at]
     analysisMood=played.lan===best?'joy':'focus'
     const comment=hintText(position,best,config.id)
@@ -266,7 +352,53 @@ async function analyse() {
   pending=''
   render()
 }
+async function reviewAll() {
+  if(phase==='game' || !log.length) return
+  if(pending==='reviewAll') { cancel(); render(); return }
+  if(pending) return
+  cancel()
+  const id=serial
+  pending='reviewAll'
+  reviewSummary=false
+  reviewProgress={done:0, total:log.length}
+  render()
+  try {
+    const resultReview=await analyzeGame(log, engine, {
+      timeMs:170,
+      isCancelled:()=>id!==serial,
+      onProgress:(done, total)=>{
+        if(id!==serial) return
+        reviewProgress={done, total}
+        const pct=Math.round(done*100/total)
+        const fill=$('.review-progress-fill'), txt=$('.review-progress-text'), pctEl=$('.review-progress b')
+        const btnEl=$('[data-action="review-all"] span'), bubble=$('#intro .bubble')
+        if(fill) fill.style.width=pct+'%'
+        if(txt) txt.textContent=`Анализ ходов: ${done} / ${total}`
+        if(pctEl) pctEl.textContent=pct+'%'
+        if(btnEl) btnEl.textContent=`Остановить (${done}/${total})`
+        if(bubble) bubble.textContent=`Разбираю партию… (${done} из ${total})`
+      },
+    })
+    if(id!==serial || !resultReview) return
+    review=resultReview
+    reviewSummary=true
+    cursor=log.length
+    if(activeRecord) {
+      activeRecord.review=resultReview
+      save('games', archive)
+    }
+    pending=''
+    render()
+  } catch(err) {
+    if(id!==serial || err.name==='AbortError') return
+    console.error(err)
+    pending=''
+    toast('Не удалось разобрать партию. Попробуйте ещё раз.')
+    render()
+  }
+}
 function cancel() {
+  clearTimeout(evalTimer)
   serial++
   engine.cancel()
   pending=''
@@ -283,6 +415,10 @@ function setup() {
   log=[]
   cursor=0
   result=null
+  review=null
+  reviewSummary=false
+  activeRecord=null
+  liveEvalCache.clear()
   reaction='neutral'
   greeting=line('intro')
   render()
@@ -292,6 +428,10 @@ function start() {
   clearEgg()
   closeModal()
   phase='game'
+  review=null
+  reviewSummary=false
+  activeRecord=null
+  liveEvalCache.clear()
   human=config.side==='random'?(Math.random()<0.5?'w':'b'):config.side
   view=human
   tickAt=performance.now()
@@ -338,8 +478,10 @@ function makeMove(uci) {
   render(move.color!==human)
   saveCurrent()
   if(thinking()) search(false)
+  else scheduleLiveEval()
 }
 async function search(forHint) {
+  clearTimeout(evalTimer)
   const id=++serial
   pending=forHint?'hint':'move'
   if(forHint) {
@@ -348,7 +490,7 @@ async function search(forHint) {
     renderLive()
   }
   try {
-    const [{best}] = await Promise.all([
+    const [{best, lines}] = await Promise.all([
       engine.search(game.fen(),{ moves:log.map(m=>m.lan), elo:forHint?undefined:trainer().elo,
         timeMs:forHint?550:trainer().elo>=1900?700:430 }),
       delay(forHint?0:config.minutes?600:980)
@@ -357,6 +499,7 @@ async function search(forHint) {
     if(!best) throw new Error('No legal reply')
     pending=''
     if(forHint) {
+      if(lines?.[0]) liveEvalCache.set(positionKey(log.length), toWhiteEval(game.turn(), lines[0]))
       reply=hintText(game,best,config.id)
       hint=best
       render()
@@ -424,8 +567,12 @@ function finish(winner,reason) {
   result={title:winner?(winner===human?'Вы победили!':'Вы проиграли'):'Ничья',
     code:winner?(winner==='w'?'1–0':'0–1'):'½–½', reason}
   finishedLine=outcomeLine()
-  archive.unshift(snapshot())
+  const entry=snapshot()
+  archive.unshift(entry)
   archive.length=Math.min(archive.length,50)
+  activeRecord=entry
+  review=null
+  reviewSummary=false
   save('games',archive)
   save('current',null)
   render(true)
@@ -440,6 +587,7 @@ function restore(item) {
   cancel()
   closeModal()
   clearEgg()
+  liveEvalCache.clear()
   config.id=coachId(item.id)
   config.minutes=item.minutes
   human=item.human
@@ -450,6 +598,9 @@ function restore(item) {
   log=moves
   cursor=log.length
   result=item.result
+  activeRecord=result ? item : null
+  review=item.review ?? null
+  reviewSummary=!!review
   reaction='neutral'
   phase=result?'review':'game'
   previousMove=''
@@ -459,6 +610,7 @@ function restore(item) {
   else reply=line('resume')
   render()
   if(thinking()) search(false)
+  else if(phase==='game') scheduleLiveEval()
 }
 function download() {
   const day=new Date(gameDate())
@@ -482,7 +634,7 @@ function settings() {
   showModal('Настройки',`
     <h3>Цвет доски</h3>
     <div class="themes">${Object.entries(themes).map(([key,label])=>`<button class="theme" data-action="theme" data-theme="${key}" aria-pressed="${config.theme===key}"><span></span>${label}</button>`).join('')}</div>
-    ${toggle('coords','Координаты на доске')}${toggle('marks','Возможные ходы')}${toggle('sound','Звук')}
+    ${toggle('coords','Координаты на доске')}${toggle('marks','Возможные ходы')}${toggle('evalBar','Полоска оценки')}${toggle('sound','Звук')}
     ${phase==='setup'?`<button class="setting" data-action="time">Контроль времени <span>${formats[config.minutes]} ${icon('ChevronRight')}</span></button>`:''}
     <button class="setting" data-action="about">Об игре и уровнях Эло ${icon('CircleHelp')}</button>
     <button class="primary" data-action="close">Готово</button>`)
@@ -497,7 +649,7 @@ function history() {
     const date = new Date(g.date).toLocaleDateString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
     return `<button class="record" data-action="open-game" data-n="${i}" ${active?'disabled':''}>
       ${avatar(g.id)}
-      <span><b>${formerGuests[g.id]?.[1]??trainers[g.id].name}</b> · ${trainers[coachId(g.id)].elo}<small>${date}</small></span>
+      <span><b>${formerGuests[g.id]?.[1]??trainers[g.id].name}</b> · ${trainers[coachId(g.id)].elo}<small>${date}${g.review?` · ${g.review.accuracy[g.human]}%`:''}</small></span>
       <span>${g.result.title}<small>${g.result.code}</small></span>${icon('ChevronRight')}</button>`
   }).join('')
   showModal('Мои партии',entries?`<p>${active?'Завершите текущую партию, чтобы открыть запись.':'Здесь хранятся последние 50 партий в этом браузере.'}</p>${entries}`:
@@ -613,7 +765,10 @@ const actions={
   },
   settings, history, time:timeOptions, talk, ask,
   theme({theme}) { config.theme=theme; refreshSettings(); settings() },
-  toggle({id}) { config[id]=!config[id]; refreshSettings(); drawBoard(); settings() },
+  toggle({id}) {
+    config[id]=!config[id]; refreshSettings(); drawBoard(); settings()
+    if(id==='evalBar' && config.evalBar) scheduleLiveEval()
+  },
   duration({id}) { clearEgg(); config.minutes=Number(id); save('prefs',config); closeModal(); render() },
   about() {
     showModal('Chess.kawaii',`
@@ -644,7 +799,13 @@ const actions={
     introduce()
   },
   coach({id}) { coachSelect(id) },
-  start, menu:setup, undo, pgn:download, analyse,
+  start, menu:setup, undo, pgn:download, analyse, 'review-all':reviewAll,
+  'graph-jump'(_, e) {
+    if(!review || !log.length) return
+    const box=$('.eval-graph')?.getBoundingClientRect()
+    const ratio=box && e?.detail ? (e.clientX-box.left)/box.width : cursor/log.length
+    jump(Math.round(Math.max(0,Math.min(1,ratio))*log.length))
+  },
   promote({id}) { closeModal(); makeMove(id) },
   flip(){ view=other(view); drawBoard() },
   first:()=>jump(0), last:()=>jump(log.length), prev:()=>jump(cursor-1), next:()=>jump(cursor+1),
@@ -668,7 +829,7 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('button[data-action]')
   if(!el || el.disabled) return
   if(config.sound||el.dataset.action==='sound'||el.dataset.id==='sound') enableSound()
-  actions[el.dataset.action]?.(el.dataset)
+  actions[el.dataset.action]?.(el.dataset, e)
 })
 document.addEventListener('keydown',e=>{
   if($('#modal').open||phase==='setup'||e.target.closest('#board')) return

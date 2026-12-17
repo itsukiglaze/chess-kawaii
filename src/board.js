@@ -136,6 +136,13 @@ export function createBoard({ onMove, onSetup, onBlocked }) {
       const p=game.get(sq)
       b.classList.toggle('last',last?.to===sq || last?.from===sq)
       b.classList.toggle('check', check && p?.type==='k' && p.color===game.turn())
+      const badge=last?.to===sq && options.mark ? options.mark : ''
+      const existing=b.querySelector('.move-badge')
+      if(!badge) existing?.remove()
+      else if(existing?.textContent!==badge) {
+        existing?.remove()
+        b.insertAdjacentHTML('beforeend',`<span class="move-badge ${options.markClass||''}" aria-hidden="true">${badge}</span>`)
+      }
       b.setAttribute('aria-label', p ? `${sq}, ${p.color==='w'?'белые':'чёрные'}, ${names[p.type]}` : sq)
       const code=p ? p.color+p.type : ''
       if(b.dataset.piece===code) continue

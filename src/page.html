@@ -33,7 +33,13 @@
 <main>
   <section id="table" aria-label="Шахматная доска">
     <div id="top-player" class="player"></div>
-    <div id="board" aria-label="Шахматное поле"></div>
+    <div class="board-wrap">
+      <div id="eval-bar" class="eval-bar" hidden aria-label="Оценка позиции">
+        <div class="eval-fill"></div>
+        <span class="eval-score">0.0</span>
+      </div>
+      <div id="board" aria-label="Шахматное поле"></div>
+    </div>
     <div id="bottom-player" class="player"></div>
   </section>
   <aside id="panel">
