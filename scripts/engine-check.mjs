@@ -53,7 +53,7 @@ try {
   // or force a single reply before the remaining levels are exercised.
   const cases = [
     [600, 'e4', 4, 32], [800, 'e5', 5, 24], [1000, 'Nf3', 7, 16], [1200, 'Nc6', 9, 10],
-    [1500, 'Bc4'], [1750, 'Bc5'], [1950, 'O-O'], [2200, 'Nf6'], [undefined, 'd3'],
+    [1500, 'Bc4'], [1600, 'Bc5'], [1750, 'O-O'], [1950, 'Nf6'], [2200, 'd3'], [undefined, 'd6'],
   ]
   for (const [elo, openingMove, depth, variations = 3] of cases) {
     const moves = game.history({ verbose: true }).map(m => m.lan)
@@ -95,7 +95,7 @@ try {
   game.move((await search(game)).best)
   await page.evaluate(() => window.engine.destroy())
   assert.deepEqual(errors, [])
-  console.log('OK: offline, 8 levels, full strength, history, MultiPV, mate, cancellation and recovery')
+  console.log('OK: offline, 9 levels, full strength, history, MultiPV, mate, cancellation and recovery')
 } finally {
   await browser.close()
   await unlink(file)

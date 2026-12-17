@@ -14,6 +14,7 @@
     "check:voices": "node scripts/check-voices.mjs",
     "check:emotions": "node scripts/check-emotions.mjs",
     "check:club": "node scripts/check-club.mjs",
+    "check:finale": "node scripts/check-finale.mjs",
     "check:engine": "node scripts/engine-check.mjs"
   },
   "dependencies": {

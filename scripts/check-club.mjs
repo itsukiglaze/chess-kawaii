@@ -15,7 +15,7 @@ page.setDefaultTimeout(30000)
 page.on('pageerror',err=>errors.push(err.message))
 const act=(name,id)=>page.locator('[data-action="'+name+'"]'+(id?'[data-id="'+id+'"]':'')+':visible').first().tap()
 const stage=page.locator('#intro .portrait')
-const guests=['alya','masha','miku','teto']
+const guests=['alya','masha','miku','teto','kafka']
 const club=['monika','sayori','natsuki','yuri']
 try {
   await page.goto(url)
@@ -79,7 +79,7 @@ try {
     await act('menu')
     console.log('OK:',id,movement.cue,'speech, expressions and conversation')
   }
-  assert.equal(motions.size,8)
+  assert.equal(motions.size,guests.length+club.length)
   await page.emulateMedia({reducedMotion:'reduce'})
   await act('coach','natsuki')
   await act('react')

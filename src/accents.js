@@ -1,6 +1,14 @@
 // Partials: frequency ratio, peak gain, length scale, optional attack in ms.
 // Notes: delay in ms, semitones above root, length in ms, initial pitch bend in cents.
 const voices = {
+  kafka: {
+    root: 293.66, attack: 16,
+    partials: [[1,.032,1,12,'triangle'],[2,.011,.75],[3,.005,.58],[4,.003,.35]],
+    choose: [[0,0,265,-26],[116,7,288],[212,15,408,-35]],
+    joke: [[0,12,172],[115,11,174],[243,7,220],[352,15,316,-22]],
+    win: [[0,0,212],[115,3,255],[221,7,316],[330,14,460,-25]],
+    loss: [[0,10,324],[196,7,312],[353,3,380],[488,0,420,-22]],
+  },
   alya: {
     root: 740, attack: 4,
     partials: [[1, .029, 1], [2.67, .005, .48], [4.07, .002, .32]],

@@ -1,0 +1,78 @@
+.kafka{--avatar:#bc7191;--wash:#622e50;--tint:#ffdb95}
+#coaches:has(.kafka){
+  grid-template-rows:repeat(2,minmax(0,1fr)) minmax(0,.64fr);
+  gap:clamp(7px,1.2vh,13px)
+}
+#coaches .coach.kafka{
+  grid-column:1 / -1;
+  flex-direction:row;
+  background:linear-gradient(108deg,#51253e,#713251 51%,#402339);
+}
+.coach.kafka .art{
+  position:absolute;inset:0;height:100%;background-color:transparent;
+  background-image:linear-gradient(18deg,transparent 47%,#ff88a83b 47.5%,transparent 48%),
+    linear-gradient(-12deg,transparent 35%,#ffa47550 35.5%,transparent 36%),
+    radial-gradient(ellipse at 73% 55%,#fac2bc66,transparent 42%);
+  background-size:100% 100%;background-position:center
+}
+.coach.kafka .portrait{height:115%;bottom:-14%;max-width:45%;right:12%}
+#panel .coach.kafka .custom{right:13%;border-radius:8px}
+.coach.kafka .art .motif{display:block;top:50%;left:5%;width:8%;height:auto;transform:translateY(-50%) rotate(-13deg);opacity:1}
+.coach.kafka .card-label{
+  position:relative;flex-direction:column;align-items:flex-start;justify-content:center;
+  padding-left:17%;height:100%;gap:0;text-shadow:0 1px 3px #290e27
+}
+.coach.kafka .card-label strong{max-width:39%;font-size:clamp(17px,2.45vh,22px)}
+.coach.kafka .card-label>span{font-size:clamp(12px,1.7vh,15px)}
+.coach.kafka .badge{top:50%;transform:translateY(-50%);right:4%}
+@media(max-height:710px){
+  #coaches:has(.kafka) .coach:not(.kafka) .card-label{height:27px}
+}
+.kafka .guest-portrait{--bow:kafka-bow;--look:4deg;--beat:4.85s;--start:-1.95s;--swing:4deg}
+@media(prefers-reduced-motion:no-preference){
+  .kafka-portrait .lens-light{animation:lens-sweep 5s ease-in-out infinite}
+  .kafka-portrait[data-role=speaker] .pearl{animation:pearl-swing 2.2s ease-in-out infinite}
+  .kafka-portrait .thread-arm{animation:draw-silk 1.28s ease-in-out;transform-origin:960px 1118px}
+  .kafka-portrait .thread-tug{animation:raise-wrist 1.95s ease-in-out infinite;transform-origin:970px 1000px}
+  .kafka-portrait .silk{animation:pluck 1.95s ease-in-out infinite;transform-origin:925px 838px}
+  .kafka-portrait .gold-queen{animation:queen-swing 1.95s -.18s ease-in-out infinite}
+  .kafka-portrait .queen-lights{animation:queen-shine 1.95s ease-in-out infinite;transform-origin:325px 865px}
+}
+@keyframes kafka-bow{
+  0%,100%{transform:none}
+  24%{transform:translateY(8px) rotate(-2deg)}
+  54%,67%{transform:translateY(-5px) rotate(4deg)}
+  83%{transform:rotate(-.7deg)}
+}
+@keyframes lens-sweep{0%,8%{transform:none}32%,100%{transform:translateX(650px)}}
+@keyframes pearl-swing{0%,100%{transform:rotate(9deg)}50%{transform:rotate(-12deg)}}
+@keyframes draw-silk{
+  0%{transform:translateY(396px) rotate(-7deg)}
+  48%{transform:translateY(-20px) rotate(3deg)}
+  72%{transform:translateY(6px) rotate(-1.5deg)}
+  100%{transform:none}
+}
+@keyframes pluck{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(4deg)}}
+@keyframes raise-wrist{0%,100%{transform:none}41%{transform:translateY(-9px) rotate(2deg)}68%{transform:rotate(-1deg)}}
+@keyframes queen-swing{0%,100%{transform:rotate(10deg)}50%{transform:rotate(-10deg)}}
+@keyframes queen-shine{
+  0%,21%,100%{opacity:0;transform:scale(.75)}
+  50%,60%{opacity:1;transform:scale(1)}
+}
+
+/* Only the visual copies separate. The original board stays in place. */
+.cut-stage,.cut-half{position:absolute;inset:0;pointer-events:none}
+.cut-stage{
+  z-index:9;overflow:hidden;border-radius:inherit;
+  background:radial-gradient(ellipse at center,#3c132a,#190d1b 72%)
+}
+.cut-half{
+  display:grid;grid-template:repeat(8,1fr) / repeat(8,1fr);
+  will-change:transform;overflow:hidden;border-radius:10px
+}
+.cut-cell{position:relative}
+.cut-half::after{
+  content:"";position:absolute;inset:0;opacity:var(--edge);
+  background:linear-gradient(var(--normal),transparent 45%,var(--glow) 49.6%,#fff6e9 50%,var(--glow) 50.4%,transparent 55%)
+}
+.kafka-finale{position:fixed;inset:0;z-index:18;pointer-events:none;width:100%;height:100%}

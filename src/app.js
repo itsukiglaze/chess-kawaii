@@ -5,6 +5,7 @@ import { say, smallTalk } from './dialogue.js'
 import { createBoard, glyph } from './board.js'
 import { portrait, defaultPortrait, addPortraits } from './portraits.js'
 import { animateSpeech } from './speech.js'
+import { kafkaFinale, stopFinale } from './kafka-finale.js'
 import { editProfile, guestGreeting } from './profile.js'
 import { interactions, moodAfterMove, tapSequence } from './expressions.js'
 import { $, icon, cat, stars, trainers, groups, themes, formats, enableSound, sound, showModal, closeModal, toast, delay } from './ui.js'
@@ -86,6 +87,7 @@ function player(c) {
     ${c===view && phase!=='setup'?btn('flip','ArrowDownUp','Перевернуть доску'):''}${clock}`
 }
 function drawBoard(animate=false) {
+  stopFinale()
   let position=game
   const past=cursor!==log.length
   if(past) position=cursor ? new Chess(log[cursor-1].after) : new Chess()
@@ -428,6 +430,9 @@ function finish(winner,reason) {
   save('current',null)
   render(true)
   playSound(!winner?'end':winner===human?'win':'loss')
+  if(winner && config.id==='kafka'){
+    kafkaFinale($('#board'),winner===human,()=>playSound('cut'))
+  }
 }
 function restore(item) {
   const restored=new Chess()
@@ -617,7 +622,7 @@ const actions={
       <p>Эло помогает выбрать сложность. На уровнях 600–1200 различаются глубина поиска и вероятность слабого хода. На уровнях 1500–2200 действует ограничение силы Stockfish. Рейтинги ориентировочные.</p>
       <p>Нажмите на большой портрет несколько раз, чтобы увидеть разные эмоции. Во время своего хода нажмите «Поговорить». У каждого тренера своя сценка из трёх реплик. «Кто ведёт?» сравнивает стоимость оставшихся фигур.</p>
       <p>Игра работает локально. Сохранения остаются в этом браузере.</p>
-      <p>Портреты литклуба взяты из предоставленного видео с подписью Chiru / @Megumicomp. Аля, Маша, Мику и Тэто нарисованы на предоставленном коллаже. Варианты мимики созданы на его основе. Неофициальный фан-проект.</p>
+      <p>Портреты литклуба взяты из предоставленного видео с подписью Chiru / @Megumicomp. Аля, Маша, Мику и Тэто нарисованы на предоставленном коллаже. Для Кафки использован отдельный чиби-аватар. Неофициальный фан-проект.</p>
       <p>Stockfish.js 17.1 Lite © 2025 Chess.com, LLC. GPLv3. <a href="https://github.com/nmrugg/stockfish.js/tree/602fd7e1a571a2be71f242942db90483731f2a1f" rel="noopener" target="_blank">Исходный код движка</a></p>
       <details><summary>Авторы и лицензии</summary><pre></pre></details>`)
     $('#modal pre').textContent=licenses

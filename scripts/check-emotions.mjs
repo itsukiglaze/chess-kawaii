@@ -4,13 +4,14 @@ import { existsSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { Chess } from 'chess.js'
 
-const guests = ['alya', 'masha', 'miku', 'teto']
+const guests = ['alya', 'masha', 'miku', 'teto', 'kafka']
 const moods = ['neutral', 'joy', 'surprise', 'focus', 'shy', 'sad']
 const arcs={
   alya:['surprise','shy','joy'],
   masha:['joy','shy','surprise'],
   miku:['joy','surprise','shy'],
   teto:['surprise','joy','shy'],
+  kafka:['joy','focus','shy'],
 }
 const pose = (id, mood) => '#pose-' + id + (mood === 'neutral' ? '' : '-' + mood)
 const file = new URL('../index.html', import.meta.url)
@@ -58,7 +59,7 @@ async function checkArt(page) {
   }
   await sample.evaluate(svg => svg.remove())
   await probe.dispose()
-  console.log('OK: 24 distinct guest portraits')
+  console.log('OK:',seen.length-1,'distinct guest portraits')
 }
 
 async function checkGuest(id) {

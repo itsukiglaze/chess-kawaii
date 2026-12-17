@@ -51,7 +51,9 @@ try {
 
   await page.goto(file.href)
   await state('setup')
-  assert.equal(await find('#coaches .coach').count(), 4)
+  assert.equal(await find('#coaches .coach').count(), 5)
+  await button('coach','kafka').click()
+  assert.match(await find('#top-player .name').innerText(), /Кафка\s*1600/)
   assert.equal(await find('#board .square').count(), 64)
   assert.equal(await find('#board .square').first().getAttribute('data-sq'), 'a8')
   await checkBoard([])

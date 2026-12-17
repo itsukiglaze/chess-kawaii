@@ -4,7 +4,7 @@ import { Chess } from 'chess.js'
 import { say, smallTalk, voices } from '../src/dialogue.js'
 import { replyText } from '../src/coach.js'
 
-const ids = ['monika', 'sayori', 'natsuki', 'yuri', 'alya', 'masha', 'miku', 'teto']
+const ids = ['monika', 'sayori', 'natsuki', 'yuri', 'alya', 'masha', 'miku', 'teto', 'kafka']
 
 function play(sequence) {
   const game = new Chess()
@@ -31,7 +31,7 @@ function checkReaction(game, event, fields = {}, context = {}) {
   assert.deepEqual([game.fen(), game.history()], before)
 }
 
-test('Eight distinct voices use their own variants without repeats until the pool runs out', () => {
+test('All coaches use their own variants without repeats until the pool runs out', () => {
   assert.deepEqual(new Set(Object.keys(voices)), new Set(ids))
   const fields = { from: 'f3', to: 'e5', victim: 'пешку' }
   const intros = new Set()

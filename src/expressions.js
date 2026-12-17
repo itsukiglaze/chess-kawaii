@@ -14,7 +14,7 @@ export const crops={
   miku:['0 512 687 687','M0 640H646V960L687 1080V1199H0Z'],
   teto:['663 561 638 638','M663 630H1301V1199H704V1060L663 941Z'],
 }
-export const isGuest=id=>Object.hasOwn(crops,id)
+export const isGuest=id=>id==='kafka'||Object.hasOwn(crops,id)
 
 export function expressionSymbols() {
   const masks=Object.entries(crops).map(([id,[,path]])=>
@@ -46,6 +46,21 @@ export function moodAfterMove(game, log, repeated) {
 }
 
 export const interactions={
+  kafka:{
+    question:'Что за нити?',
+    answers:[
+      ['joy','Видишь золотого ферзя? Я шевелю пальцем, и он идёт туда, куда мне хочется.'],
+      ['focus','А теперь я отпущу нить. Мой король под шахом, и спасти его может только ферзь.'],
+      ['shy','Видишь? Он всё равно пошёл куда надо. Только за ниточку в этот раз потянул ты.'],
+    ],
+    tap:{
+      joy:'Ферзь отлично танцует. Секрет в том, чтобы не запутать ему ноги. Какие ноги? Вот именно.',
+      shy:'Думала, ты смотришь на доску. Выходит, я зря подняла очки…',
+      focus:'Тише. Я пытаюсь услышать ход, на котором твой план расходится со сценарием.',
+      surprise:'Хм. В сценарии Элио этой строчки не было. Повторишь?',
+      sad:'Струна лопнула. Как раз на том месте, где мы должны были сыграть дуэтом.',
+    },
+  },
   monika:{
     question:'Сыграешь мне?',
     answers:[

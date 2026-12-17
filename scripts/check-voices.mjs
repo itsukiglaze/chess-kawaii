@@ -50,7 +50,7 @@ try {
     await tab.waitFor()
     if (await tab.isEnabled()) await tab.click()
     const ids = await action('coach').evaluateAll(cards => cards.map(card => card.dataset.id))
-    assert.equal(ids.length, 4, group)
+    assert.equal(ids.length, group==='club'?4:5, group)
     for (const id of ids) {
       assert.ok(id, 'Missing coach ID')
       const card = action('coach', id)
@@ -65,9 +65,9 @@ try {
     }
   }
   for (const field of ['id', 'name', 'elo', 'greeting']) {
-    assert.equal(new Set(profiles.map(p => compact(p[field]))).size, 8, `Duplicate ${field}`)
+    assert.equal(new Set(profiles.map(p => compact(p[field]))).size, profiles.length, `Duplicate ${field}`)
   }
-  console.log('OK: eight coach cards match player names and ratings, eight distinct greetings')
+  console.log('OK:',profiles.length,'coach cards match player names and ratings, distinct greetings')
 
   const guest = profiles.find(p => p.group === 'guests')
   const expected = { name: guest.name, elo: guest.elo }

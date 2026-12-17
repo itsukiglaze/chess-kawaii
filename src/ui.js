@@ -3,13 +3,13 @@ import {
   Settings, Play, Volume2, VolumeX, History, ChessKnight, Shuffle, Check, Clock3, Infinity as InfinityIcon,
   ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowDownUp, Lightbulb,
   Undo2, Flag, X, Download, RotateCcw, Heart, Sun, BookOpen, CakeSlice, CircleHelp, List,
-  Sparkles, Snowflake, Flower2, Headphones, Music2, MessagesSquare, Smile, Pencil, ImagePlus, ChartNoAxesColumn
+  Sparkles, Snowflake, Flower2, Headphones, Music2, Glasses, MessagesSquare, Smile, Pencil, ImagePlus, ChartNoAxesColumn
 } from 'lucide'
 const icons = {
   Settings, Play, Volume2, VolumeX, History, ChessKnight, Shuffle, Check, Clock3, InfinityIcon,
   ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowDownUp, Lightbulb, Undo2,
   Flag, X, Download, RotateCcw, Heart, Sun, BookOpen, CakeSlice, CircleHelp, List,
-  Sparkles, Snowflake, Flower2, Headphones, Music2, MessagesSquare, Smile, Pencil, ImagePlus, ChartNoAxesColumn
+  Sparkles, Snowflake, Flower2, Headphones, Music2, Glasses, MessagesSquare, Smile, Pencil, ImagePlus, ChartNoAxesColumn
 }
 export function icon(id, className='') {
   const shapes = icons[id].map(([name, attrs]) =>
@@ -42,6 +42,7 @@ export const trainers = {
   masha: {name:'Маша', elo:800, icon:'Flower2', group:'guests'},
   miku: {name:'Мику', elo:1200, icon:'Headphones', group:'guests'},
   teto: {name:'Тэто', elo:1750, icon:'Music2', group:'guests'},
+  kafka: {name:'Кафка', elo:1600, icon:'Glasses', group:'guests'},
 }
 export const formats = { 0:'Без времени', 3:'3 минуты', 5:'5 минут', 10:'10 минут', 15:'15 минут', 30:'30 минут' }
 export const themes = { green:'Классика', purple:'Сирень', blue:'Океан', brown:'Орех' }
@@ -89,7 +90,13 @@ export function sound(type, id) {
     o.start(t+offset)
     o.stop(t+offset+length)
   }
-  if (type==='move' || type==='capture') {
+  if (type==='cut') {
+    // A short sweep with a pair of ringing harmonics at the blade's edge.
+    tap(1800,.18,.048,0,.08)
+    tap(380,.15,.038,.025,4.8)
+    tap(1760,.46,.021,.085,1)
+    tap(2637,.33,.014,.11,1)
+  } else if (type==='move' || type==='capture') {
     if (type==='capture') tap(360,0.075,0.25,0,0.28)
     const dt = type==='capture'? 0.056 : 0
     tap(510,0.086,0.16,dt,0.46)

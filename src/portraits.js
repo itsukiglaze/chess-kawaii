@@ -6,6 +6,7 @@ import { guestImage } from './profile.js'
 import { expressionSymbols, isGuest } from './expressions.js'
 import { clubDefs, clubPortrait } from './club.js'
 import { guestMotionDefs, guestPortrait } from './guest-motion.js'
+import { kafkaDefs, kafkaPortrait } from './kafka.js'
 
 // The original video frames stay intact. Each path is in the video's 720 × 1280 coordinates.
 const shapes = {
@@ -30,7 +31,7 @@ export function addPortraits() {
     <symbol id="pose-${key}" viewBox="${view}" preserveAspectRatio="xMidYMax meet">
       <use href="#frame-${source}" clip-path="url(#mask-${key})"/>
     </symbol>`).join('')
-  document.body.insertAdjacentHTML('afterbegin', `<svg class="atlas" aria-hidden="true" width="0" height="0"><defs>${frames}${sprites}${clubDefs()}${guestSymbols()}${expressionSymbols()}${guestMotionDefs()}</defs></svg>`)
+  document.body.insertAdjacentHTML('afterbegin', `<svg class="atlas" aria-hidden="true" width="0" height="0"><defs>${frames}${sprites}${clubDefs()}${guestSymbols()}${expressionSymbols()}${guestMotionDefs()}${kafkaDefs()}</defs></svg>`)
 }
 
 export function defaultPortrait(id, mood='neutral') {
@@ -44,6 +45,7 @@ export function portrait(id, mood='neutral', role='icon') {
     if (rig) return rig
   }
   const picture=guestImage(id)
+  if(!picture && id==='kafka' && role!=='icon') return kafkaPortrait(mood,role)
   if(!picture && role!=='icon' && isGuest(id)) return guestPortrait(id,mood,role)
   if(!picture) return defaultPortrait(id,mood)
   return `<svg class="portrait custom" aria-hidden="true" viewBox="0 0 100 100"><image width="100" height="100" href="${picture}"/></svg>`
