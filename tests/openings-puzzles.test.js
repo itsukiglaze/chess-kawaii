@@ -1,27 +1,39 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Chess } from 'chess.js'
-import { detectOpening, getOpening, openingCatalog } from '../src/openings.js'
+import { detectOpening, getOpening, openingCatalog, openingCourses, openingLines, pickSmartOpening } from '../src/openings.js'
 import { puzzleGroups, puzzles } from '../src/puzzles.js'
 
-test('All training openings are legal lines and detected cleanly', () => {
-  assert.ok(openingCatalog.length >= 10)
+test('All training openings and course lines are legal, annotated, and detected cleanly', () => {
+  assert.equal(openingCourses.length, 10)
+  assert.equal(openingLines.length, 20)
+  assert.ok(openingCatalog.length >= 20)
   const ids = new Set()
-  for (const op of openingCatalog) {
-    assert.ok(op.id && op.name && op.eco && op.idea && op.moves.length >= 4)
+  for (const op of openingLines) {
+    assert.ok(op.id && op.name && op.courseName && op.eco && op.idea && op.steps.length >= 8)
     assert.ok(!ids.has(op.id), `Duplicate opening id ${op.id}`)
     ids.add(op.id)
     assert.equal(getOpening(op.id).name, op.name)
 
     const chess = new Chess()
-    for (const uci of op.moves) {
-      const m = chess.move(uci)
-      assert.ok(m, `Illegal move ${uci} in opening ${op.id}`)
+    for (const step of op.steps) {
+      assert.ok(step.why && step.why.length > 10, `Missing explanation in ${op.id}.${step.move}`)
+      const m = chess.move(step.move)
+      assert.ok(m, `Illegal move ${step.move} in opening ${op.id}`)
     }
     const detected = detectOpening(chess.history({ verbose: true }))
     assert.ok(detected, `Failed to detect opening ${op.id}`)
-    assert.equal(detected.name, op.name)
+    assert.equal(detected.eco, op.eco)
   }
+
+  // Smart picker prioritizes unstarted, then imperfect, then oldest.
+  const first = pickSmartOpening({})
+  assert.equal(first.id, openingLines[0].id)
+  const partialProgress = Object.fromEntries(openingLines.map((l, i) => [
+    l.id,
+    i === 3 ? { seen: true, drills: 0, perfect: false, lastAt: 10 } : { seen: true, drills: 1, perfect: true, lastAt: 100 + i },
+  ]))
+  assert.equal(pickSmartOpening(partialProgress).id, openingLines[3].id)
 
   // Sub-prefix detection works in regular games.
   const partial = new Chess()

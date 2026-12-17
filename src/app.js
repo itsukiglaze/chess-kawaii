@@ -10,7 +10,7 @@ import { editProfile, guestGreeting } from './profile.js'
 import { interactions, moodAfterMove, tapSequence } from './expressions.js'
 import { $, icon, cat, stars, trainers, themes, formats, enableSound, sound, showModal, closeModal, toast, delay } from './ui.js'
 import { analyzeGame, barFillPercent, formatEval, markClasses, renderEvalGraph, reviewComment, reviewEvalAt, terminalEval, toWhiteEval } from './review.js'
-import { detectOpening, getOpening, openingCatalog } from './openings.js'
+import { detectOpening, getOpening, openingCourses, openingLines, pickSmartOpening } from './openings.js'
 import { puzzleGroups, puzzles } from './puzzles.js'
 import licenses from './licenses.js'
 
@@ -29,6 +29,7 @@ const config = { id:'alya', side:'w', minutes:0, theme:'green', sound:true, coor
 config.id=coachId(config.id)
 const archive = load('games',[])
 const solvedPuzzles = new Set(load('puzzles',[]))
+const openingProgress = load('openings',{})
 const engine = new Engine()
 const other = color=>color==='w'?'b':'w'
 const trainer = ()=>trainers[config.id]
@@ -44,7 +45,8 @@ const liveEvalCache = new Map()
 let phase='setup', game=new Chess(), log=[], human='w', view='w', time={}, tickAt=0,
   hint='', pending='', reply='', cursor=0, result=null, serial=0, retry=false, egg=0, eggTimer, eggActive=false,
   review=null, reviewSummary=false, reviewProgress={done:0,total:0}, activeRecord=null, evalTimer=null,
-  openingBook=null, puzzleIndex=0, puzzleStep=0, puzzleStatus='solving', puzzleHintStep=0, puzzleTimer=null
+  openingBook=null, puzzleIndex=0, puzzleStep=0, puzzleStatus='solving', puzzleHintStep=0, puzzleTimer=null,
+  trainerLine=null, trainerMode='learn', trainerStatus='active', trainerMistakes=0, trainerWrongStreak=0, trainerFilter='all', trainerTimer=null
 const positionKey = (n = log.length) => log.slice(0, n).map(m => m.lan).join(' ')
 const renderBoard = createBoard({
   onMove: requestMove,
@@ -85,6 +87,22 @@ function player(c) {
       </div>
       ${c===view?btn('flip','ArrowDownUp','Перевернуть доску'):''}<div class="clock">${icon(me?'Check':'Sparkles')}<strong>${badge}</strong></div>`
   }
+  if(phase==='opening' && trainerLine) {
+    const posTurn=trainerMode==='learn'
+      ? (cursor ? new Chess(log[cursor-1].after).turn() : 'w')
+      : game.turn()
+    const active=trainerStatus==='active' && posTurn===c && (trainerMode==='learn' || c===human)
+    const mastered=openingLines.filter(l=>openingProgress[l.id]?.perfect).length
+    const badge=me ? `${mastered}/${openingLines.length}` : trainerLine.eco
+    const sub=me ? (trainerMode==='learn' ? 'Изучение' : 'По памяти') : trainerLine.courseName
+    return `${avatar(me?'me':config.id,boardMood)}
+      <div class="player-info">
+        <div class="name">${me?`Вы (${human==='w'?'Белые':'Чёрные'})`:trainer().name}${me?'':`<span class="elo" title="Ошибки в текущей попытке">${trainerMode==='drill'?`Ош: ${trainerMistakes}`:'Теория'}</span>`}
+          ${active?'<span class="turn-dot"></span>':''}</div>
+        <div class="subline">${sub}</div>
+      </div>
+      ${c===view?btn('flip','ArrowDownUp','Перевернуть доску'):''}<div class="clock">${icon(me?'Check':'BookOpen')}<strong>${badge}</strong></div>`
+  }
   const active = phase==='game' && game.turn()===c
   const pieces = log.slice(0,cursor).filter(m=>m.color===c && m.captured).map(m=>m.captured)
     .sort((a,b)=>'pnbrq'.indexOf(a)-'pnbrq'.indexOf(b))
@@ -108,7 +126,7 @@ function player(c) {
 function updateEvalBar() {
   const bar=$('#eval-bar')
   if(!bar) return
-  if(phase==='setup' || phase==='puzzle' || !config.evalBar) { bar.hidden=true; return }
+  if(phase==='setup' || phase==='puzzle' || phase==='opening' || !config.evalBar) { bar.hidden=true; return }
   bar.hidden=false
   bar.dataset.view=view
   let data=review ? reviewEvalAt(review, cursor) : liveEvalCache.get(positionKey(cursor))
@@ -143,7 +161,11 @@ function drawBoard(animate=false) {
   const past=cursor!==log.length
   if(past) position=cursor ? new Chess(log[cursor-1].after) : new Chess()
   const activePuzzle=phase==='puzzle' && puzzleStatus==='solving' && game.turn()===human
-  const mode=phase==='setup'?'setup':(activePuzzle || (phase==='game'&&!thinking()&&!past))?'active':'blocked'
+  const activeOpening=phase==='opening' && trainerLine && (
+    (trainerMode==='learn' && cursor<log.length) ||
+    (trainerMode==='drill' && trainerStatus==='active' && game.turn()===human)
+  )
+  const mode=phase==='setup'?'setup':(activePuzzle || activeOpening || (phase==='game'&&!thinking()&&!past))?'active':'blocked'
   const mark=review && cursor>0 ? review.plies[cursor-1]?.mark || '' : ''
   renderBoard(position, { view, mode, coords:config.coords, marks:config.marks,
     last:log[cursor-1], mark, markClass:mark ? markClasses[mark] : '',
@@ -222,8 +244,9 @@ function renderSetup() {
 }
 function render(animate=false) {
   document.body.dataset.page=phase
-  const playNav=$('nav [data-action="play"]'), puzzleNav=$('nav [data-action="puzzles"]')
-  if(playNav) playNav.classList.toggle('active', phase!=='puzzle')
+  const playNav=$('nav [data-action="play"]'), openNav=$('nav [data-action="opening-lab"]'), puzzleNav=$('nav [data-action="puzzles"]')
+  if(playNav) playNav.classList.toggle('active', phase!=='puzzle' && phase!=='opening')
+  if(openNav) openNav.classList.toggle('active', phase==='opening')
   if(puzzleNav) puzzleNav.classList.toggle('active', phase==='puzzle')
   $('#live').hidden=phase==='setup'
   $('#setup').hidden=phase!=='setup'
@@ -235,6 +258,11 @@ function currentMood() {
   if(phase==='puzzle') {
     if(puzzleStatus==='solved') return 'joy'
     if(puzzleStatus==='wrong') return 'sad'
+    return reaction
+  }
+  if(phase==='opening') {
+    if(trainerStatus==='done') return trainerMistakes===0 ? 'joy' : 'focus'
+    if(trainerStatus==='wrong') return 'sad'
     return reaction
   }
   if(pending==='review' || pending==='reviewAll' || pending==='hint') return 'focus'
@@ -319,8 +347,63 @@ function renderPuzzleLive() {
     </div>
     </section>${controls}`
 }
+function renderOpeningLive() {
+  const op=trainerLine
+  const seenCount=openingLines.filter(l=>openingProgress[l.id]?.seen).length
+  const masteredCount=openingLines.filter(l=>openingProgress[l.id]?.perfect).length
+  const past=cursor!==log.length
+  const done=trainerStatus==='done'
+  const canNav=trainerMode==='learn' || done
+  $('#heading').innerHTML=`${stars}<h1>${op.variant || op.name}</h1>${stars}`
+  speech(reply, config.id, currentMood())
+  const san=(m,n)=>m ? `<button class="san ${cursor===n?'current':''}" ${canNav?'':'disabled'} data-action="jump" data-n="${n}"><span>${m.san}</span></button>` : ''
+  let rows=''
+  for(let i=0;i<log.length;i+=2) {
+    rows+=`<div class="line"><b>${1+i/2}.</b>${san(log[i],i+1)}${san(log[i+1],i+2)}</div>`
+  }
+  const controls=trainerMode==='learn' ?
+    `<div class="game-actions">
+      <button class="secondary" data-action="opening-courses">${icon('List')}Курсы (${seenCount}/${openingLines.length})</button>
+      <button class="secondary" data-action="opening-sparring">${icon('Play')}Сыграть с тренером</button>
+    </div>
+    ${cursor<log.length
+      ? `<button class="primary" data-action="opening-step">${cursor===0?'Начать разбор':'Следующий ход'} ${icon('ChevronRight')}</button>`
+      : `<button class="primary" data-action="opening-trainer-mode" data-id="drill">${icon('Sparkles')}Проверить по памяти</button>`}` :
+    done ?
+    `<div class="game-actions review-actions">
+      <button class="secondary" data-action="opening-restart">${icon('RotateCcw')}Ещё раз</button>
+      <button class="secondary" data-action="opening-courses">${icon('List')}Курсы (${masteredCount}/${openingLines.length})</button>
+      <button class="secondary full-review" data-action="opening-smart">${icon('Sparkles')}Следующая линия</button>
+    </div>
+    <button class="primary" data-action="opening-sparring">${icon('Play')}Сыграть с тренером</button>` :
+    `<div class="game-actions">
+      <button class="secondary" data-action="opening-courses">${icon('List')}Курсы (${masteredCount}/${openingLines.length})</button>
+      <button class="secondary" data-action="opening-restart">${icon('RotateCcw')}Заново</button>
+    </div>
+    <button class="primary" data-action="opening-hint" ${trainerStatus!=='active'?'disabled':''}>${icon('Lightbulb')}Показать ход</button>`
+  const statusTag=trainerMode==='learn'
+    ? `${cursor}/${op.steps.length}`
+    : done ? (trainerMistakes===0 ? 'Освоено ★' : `Ошибок: ${trainerMistakes}`) : `${log.length}/${op.steps.length}`
+  $('#live').innerHTML=`<section class="notation">
+    <div class="move-head">${icon('BookOpen')}${op.eco} · ${op.side==='w'?'Белые':'Чёрные'} <span>${statusTag}</span></div>
+    <div class="opening-mode-bar" role="group" aria-label="Режим изучения дебюта">
+      <button type="button" data-action="opening-trainer-mode" data-id="learn" aria-pressed="${trainerMode==='learn'}">Изучение</button>
+      <button type="button" data-action="opening-trainer-mode" data-id="drill" aria-pressed="${trainerMode==='drill'}">По памяти</button>
+    </div>
+    <div class="moves">${rows||`<div class="empty">${op.courseName} · ${op.line}<br>${op.side==='w'?'Сделай первый ход белыми по теории':'Жди первый ход белых и отвечай по теории'}</div>`}</div>
+    <div class="nav-moves">
+      ${btn('first','ChevronsLeft','Начало',canNav&&cursor?'':'disabled')}
+      ${btn('prev','ChevronLeft','Назад',canNav&&cursor?'':'disabled')}
+      ${btn('next','ChevronRight','Вперёд',canNav&&past?'':'disabled')}
+      ${btn('last','ChevronsRight','Конец',canNav&&past?'':'disabled')}
+    </div>
+    </section>${controls}`
+  const moves=$('.moves'), current=$('.san.current')
+  if(current) moves.scrollTop=current.offsetTop-moves.clientHeight/2+18
+}
 function renderLive() {
   if(phase==='puzzle') return renderPuzzleLive()
+  if(phase==='opening') return renderOpeningLive()
   const done=phase!=='game', past=cursor!==log.length
   const title = done ? (phase==='review'?'Просмотр партии':result.title) :
     past ? 'Просмотр ходов' : retry ? 'Движок остановлен' : thinking() ? trainer().name+' думает…' :
@@ -386,6 +469,20 @@ function renderLive() {
 }
 function jump(n) {
   if(phase==='puzzle' && puzzleStatus!=='solved') return
+  if(phase==='opening') {
+    if(trainerMode==='drill' && trainerStatus!=='done') return
+    if(trainerMode==='learn') return jumpTrainer(n)
+    cursor=Math.max(0,Math.min(log.length,n))
+    if(cursor>0 && trainerLine?.steps[cursor-1]) {
+      const i=cursor-1
+      const label=`${1+Math.floor(i/2)}${i%2?'...':'.'}`
+      reply=`<b>${label} ${log[i].san}:</b> ${trainerLine.steps[i].why}`
+    } else if(trainerLine) {
+      reply=`«${trainerLine.name}» (${trainerLine.eco}). ${trainerLine.idea}`
+    }
+    render()
+    return
+  }
   if(phase!=='game' && phase!=='puzzle') cancel()
   reviewSummary=false
   cursor=Math.max(0,Math.min(log.length,n))
@@ -470,6 +567,7 @@ async function reviewAll() {
 function cancel() {
   clearTimeout(evalTimer)
   clearTimeout(puzzleTimer)
+  clearTimeout(trainerTimer)
   serial++
   engine.cancel()
   pending=''
@@ -576,6 +674,213 @@ function puzzleMove(uci) {
     }, 550)
   }
 }
+function markOpeningSeen(id) {
+  const prev=openingProgress[id] || { drills:0, perfect:false }
+  openingProgress[id]={ ...prev, seen:true, lastAt:Date.now() }
+  save('openings', openingProgress)
+}
+function buildLineLog(steps) {
+  const g=new Chess(), moves=[]
+  for(const s of steps) {
+    const m=g.move(s.move)
+    if(!m) break
+    moves.push(m)
+  }
+  return { g, moves }
+}
+function trainerLearnReply() {
+  if(!trainerLine) return ''
+  const plyLabel=i=>`${1+Math.floor(i/2)}${i%2?'...':'.'}`
+  if(cursor===0) {
+    const s0=trainerLine.steps[0], san0=log[0]?.san || ''
+    return `«${trainerLine.name}» (${trainerLine.eco}). ${trainerLine.idea} Первый ход — ${plyLabel(0)} ${san0}: ${s0.why}`
+  }
+  const prevStep=trainerLine.steps[cursor-1], prevSan=log[cursor-1]?.san || ''
+  if(cursor>=log.length) {
+    return `<b>${plyLabel(cursor-1)} ${prevSan}:</b> ${prevStep.why}<br><b>Линия «${trainerLine.name}» изучена!</b> Закрепи ходы по памяти или сыграй с тренером.`
+  }
+  const nextStep=trainerLine.steps[cursor], nextSan=log[cursor]?.san || ''
+  return `<b>${plyLabel(cursor-1)} ${prevSan}:</b> ${prevStep.why}<br><small>Дальше ${plyLabel(cursor)} ${nextSan}: ${nextStep.why}</small>`
+}
+function jumpTrainer(n, animate=false) {
+  if(phase!=='opening' || !trainerLine) return
+  cursor=Math.max(0, Math.min(log.length, n))
+  hint=cursor<log.length ? trainerLine.steps[cursor].move : ''
+  if(cursor>=log.length) {
+    trainerStatus='done'
+    reaction='joy'
+    markOpeningSeen(trainerLine.id)
+  } else {
+    trainerStatus='active'
+    reaction='focus'
+  }
+  reply=trainerLearnReply()
+  render(animate)
+}
+function openOpeningTrainer(id=null, mode=trainerMode) {
+  cancel()
+  clearEgg()
+  closeModal()
+  const target=(id ? getOpening(id) : trainerLine || (config.openingId && getOpening(config.openingId)) || pickSmartOpening(openingProgress)) || openingLines[0]
+  trainerLine=target
+  trainerMode=mode==='drill'?'drill':'learn'
+  trainerMistakes=0
+  trainerWrongStreak=0
+  phase='opening'
+  result=null
+  review=null
+  reviewSummary=false
+  openingBook=null
+  human=target.side
+  view=target.side
+  if(trainerMode==='learn') {
+    const built=buildLineLog(target.steps)
+    game=built.g
+    log=built.moves
+    cursor=0
+    hint=target.steps[0]?.move || ''
+    trainerStatus='active'
+    reaction='focus'
+    reply=trainerLearnReply()
+    render()
+  } else {
+    game=new Chess()
+    log=[]
+    cursor=0
+    hint=''
+    if(game.turn()!==human) {
+      trainerStatus='auto'
+      reaction='focus'
+      reply=`Повторяем «${target.name}» (${target.eco}) за чёрных. Отвечаю 1-м ходом…`
+      render()
+      const serialId=serial
+      trainerTimer=setTimeout(()=>{
+        if(serialId!==serial || phase!=='opening' || trainerMode!=='drill' || !trainerLine) return
+        const s0=trainerLine.steps[0]
+        const auto=game.move(s0.move)
+        if(!auto) return
+        log.push(auto)
+        cursor=log.length
+        playSound(game.inCheck()?'check':auto.captured?'capture':'move')
+        if(log.length>=trainerLine.steps.length) {
+          finishTrainerLine(auto, s0)
+        } else {
+          trainerStatus='active'
+          reaction='focus'
+          reply=`Сыграно 1. ${auto.san}. ${s0.why} Твой ход по теории!`
+          render(true)
+        }
+      }, 360)
+    } else {
+      trainerStatus='active'
+      reaction='focus'
+      reply=`Повтори «${target.name}» (${target.eco}) по памяти за белых. Твой первый ход!`
+      render()
+    }
+  }
+  if(compact()) window.scrollTo(0,0)
+}
+function finishTrainerLine(lastMove, lastStep) {
+  trainerStatus='done'
+  hint=''
+  const prev=openingProgress[trainerLine.id] || { drills:0, perfect:false }
+  const clean=trainerMistakes===0
+  openingProgress[trainerLine.id]={
+    seen:true,
+    drills:(prev.drills||0)+1,
+    perfect:prev.perfect || clean,
+    lastAt:Date.now()
+  }
+  save('openings', openingProgress)
+  playSound('win')
+  reaction='joy'
+  reply=clean
+    ? `Отлично, без единой ошибки! «${trainerLine.name}» (${lastMove.san}: ${lastStep.why}) — линия освоена ★`
+    : `Линия «${trainerLine.name}» пройдена! Ошибок: ${trainerMistakes}. Повтори ещё раз без ошибок или сыграй с тренером.`
+  render(true)
+}
+function trainerMove(uci) {
+  if(phase!=='opening' || !trainerLine) return
+  if(trainerMode==='learn') {
+    if(cursor>=log.length) return
+    const step=trainerLine.steps[cursor]
+    if(uci===step.move) {
+      const played=log[cursor]
+      playSound(played.san.includes('+')||played.san.includes('#')?'check':played.captured?'capture':'move')
+      jumpTrainer(cursor+1, true)
+    } else {
+      playSound('loss')
+      reaction='sad'
+      hint=step.move
+      reply=`В теории здесь ход ${log[cursor].san}: ${step.why}`
+      render()
+    }
+    return
+  }
+  if(trainerStatus!=='active' || game.turn()!==human) return
+  const step=trainerLine.steps[log.length]
+  if(!step) return
+  const move=game.move(uci)
+  if(!move) return
+  log.push(move)
+  cursor=log.length
+  if(uci===step.move) {
+    hint=''
+    trainerWrongStreak=0
+    if(log.length>=trainerLine.steps.length) {
+      finishTrainerLine(move, step)
+      return
+    }
+    playSound(game.inCheck()?'check':move.captured?'capture':'move')
+    reaction='surprise'
+    reply=`Верно (${move.san})! ${step.why}`
+    trainerStatus='auto'
+    render(true)
+    const nextStep=trainerLine.steps[log.length]
+    const serialId=++serial
+    trainerTimer=setTimeout(()=>{
+      if(serialId!==serial || phase!=='opening' || trainerMode!=='drill' || !trainerLine) return
+      const auto=game.move(nextStep.move)
+      if(!auto) return
+      log.push(auto)
+      cursor=log.length
+      if(log.length>=trainerLine.steps.length) {
+        finishTrainerLine(auto, nextStep)
+        return
+      }
+      trainerStatus='active'
+      playSound(game.inCheck()?'check':auto.captured?'capture':'move')
+      reaction='focus'
+      reply=`Отвечаю ${auto.san}. ${nextStep.why} Твой следующий ход!`
+      render(true)
+    }, 360)
+  } else {
+    trainerMistakes++
+    trainerWrongStreak++
+    trainerStatus='wrong'
+    playSound('loss')
+    reaction='sad'
+    const expectedSan=new Chess(move.before).move(step.move)?.san || step.move
+    if(trainerWrongStreak>=2) {
+      hint=step.move
+      reply=`Подсказка: по теории здесь ${expectedSan}. ${step.why}`
+    } else {
+      hint=''
+      reply=`Не совсем по линии — попробуй ещё раз! (ошибок: ${trainerMistakes})`
+    }
+    render(true)
+    const serialId=++serial
+    trainerTimer=setTimeout(()=>{
+      if(serialId!==serial || phase!=='opening' || trainerMode!=='drill') return
+      game.undo()
+      log.pop()
+      cursor=log.length
+      trainerStatus='active'
+      reaction='focus'
+      render()
+    }, 650)
+  }
+}
 function start() {
   clearEgg()
   closeModal()
@@ -620,6 +925,16 @@ function requestMove(from,to,promotion) {
       showModal('Превращение пешки',`<div class="promote">${Object.entries(pieces).map(([p,title])=>
         `<button data-action="promote" data-id="${from+to+p}" aria-label="${title}">${glyph(human,p)}</button>`).join('')}</div>`)
     } else puzzleMove(from+to)
+    return
+  }
+  if(phase==='opening') {
+    if(!trainerLine) return
+    if(trainerMode==='learn' ? cursor>=log.length : (trainerStatus!=='active' || game.turn()!==human)) return
+    if(promotion) {
+      const pieces={q:'Ферзь',r:'Ладья',b:'Слон',n:'Конь'}
+      showModal('Превращение пешки',`<div class="promote">${Object.entries(pieces).map(([p,title])=>
+        `<button data-action="promote" data-id="${from+to+p}" aria-label="${title}">${glyph(game.turn(),p)}</button>`).join('')}</div>`)
+    } else trainerMove(from+to)
     return
   }
   if(phase!=='game'||thinking()||cursor!==log.length) return
@@ -958,7 +1273,7 @@ function coachSelect(id) {
 }
 function openingsModal() {
   const mode=config.openingMode==='position'?'position':'guided'
-  const items=openingCatalog.map(op=>{
+  const items=openingLines.map(op=>{
     const active=config.openingId===op.id
     return `<button class="record opening-item ${active?'selected':''}" data-action="pick-opening" data-id="${op.id}">
       <span><b>${op.name}</b> · ${op.eco} · ${op.side==='w'?'Белые':'Чёрные'}<small>${op.line} — ${op.idea}</small></span>
@@ -966,6 +1281,7 @@ function openingsModal() {
     </button>`
   }).join('')
   showModal('Тренировка дебюта',`
+    <button class="secondary opening-lab-link" data-action="opening-lab">${icon('BookOpen')}Интерактивные курсы (${openingCourses.length} курсов · ${openingLines.length} линий)</button>
     <div class="opening-modes" role="group" aria-label="Режим дебюта">
       <button type="button" data-action="opening-mode" data-id="guided" aria-pressed="${mode==='guided'}">С 1-го хода</button>
       <button type="button" data-action="opening-mode" data-id="position" aria-pressed="${mode==='position'}">С позиции дебюта</button>
@@ -973,6 +1289,57 @@ function openingsModal() {
     <p>${mode==='guided'?'Тренер отвечает строго по выбранной теории и подсказывает план.':'Партия сразу начнётся после основных ходов дебюта.'}</p>
     <button class="setting" data-action="pick-opening" data-id="">Обычная партия (без дебюта)${!config.openingId?icon('Check'):''}</button>
     ${items}`)
+}
+function openingCoursesModal() {
+  const seenCount=openingLines.filter(l=>openingProgress[l.id]?.seen).length
+  const masteredCount=openingLines.filter(l=>openingProgress[l.id]?.perfect).length
+  const filters=[
+    ['all','Все'],
+    ['w','Белые'],
+    ['b','Чёрные'],
+    ['review','На повторение']
+  ]
+  const filterBar=`<div class="opening-modes course-filters" role="group" aria-label="Фильтр курсов">${filters.map(([id,label])=>
+    `<button type="button" data-action="opening-filter" data-id="${id}" aria-pressed="${trainerFilter===id}">${label}</button>`
+  ).join('')}</div>`
+  const coursesHtml=openingCourses.map(course=>{
+    const lines=course.lines.filter(l=>{
+      if(trainerFilter==='w') return l.side==='w'
+      if(trainerFilter==='b') return l.side==='b'
+      if(trainerFilter==='review') return !openingProgress[l.id]?.perfect
+      return true
+    })
+    if(!lines.length) return ''
+    const doneInCourse=course.lines.filter(l=>openingProgress[l.id]?.perfect).length
+    const rows=lines.map(l=>{
+      const prog=openingProgress[l.id]
+      const active=phase==='opening' && trainerLine?.id===l.id
+      const badge=prog?.perfect
+        ? `<span class="line-status mastered">Освоено ★</span>`
+        : prog?.seen
+          ? `<span class="line-status seen">Изучено</span>`
+          : `<span class="line-status new">Новый</span>`
+      return `<button class="record opening-item line-item ${active?'selected':''}" data-action="pick-trainer-line" data-id="${l.id}">
+        <span><b>${l.name}</b> · ${l.side==='w'?'Белые':'Чёрные'}<small>${l.line}</small></span>
+        ${badge}${icon('ChevronRight')}
+      </button>`
+    }).join('')
+    return `<section class="course-block">
+      <div class="course-head"><h3>${course.name} · ${course.eco}</h3><span>${doneInCourse}/${course.lines.length} ★</span></div>
+      <p class="course-idea">${course.short}</p>
+      ${rows}
+    </section>`
+  }).join('')
+  const emptyNote=coursesHtml ? '' : `<div class="placeholder">${icon('Sparkles')}<h3>Все линии освоены!</h3><p>Вы прошли без ошибок все ${openingLines.length} вариантов. Можете повторить любой курс или сыграть спарринг с тренером.</p></div>`
+  showModal(`Курсы дебютов (${masteredCount}/${openingLines.length})`, `
+    <div class="opening-summary">
+      <span>Изучено: <b>${seenCount}/${openingLines.length}</b></span>
+      <span>Освоено без ошибок: <b>${masteredCount}/${openingLines.length}</b></span>
+    </div>
+    <button class="primary opening-smart-btn" data-action="opening-smart">${icon('Sparkles')}Умная тренировка</button>
+    ${filterBar}
+    ${coursesHtml || emptyNote}
+  `)
 }
 function puzzleListModal() {
   const groupsHtml=Object.entries(puzzleGroups).map(([key,label])=>{
@@ -995,9 +1362,64 @@ const actions={
     playSound('choose')
   },
   play() {
-    if(phase==='review'||phase==='done'||phase==='puzzle') setup()
+    if(phase==='review'||phase==='done'||phase==='puzzle'||phase==='opening') setup()
     else if(phase==='game') jump(log.length)
     window.scrollTo(0,0)
+  },
+  'opening-lab'() {
+    if(phase==='opening' && !$('#modal').open) openingCoursesModal()
+    else openOpeningTrainer()
+  },
+  'opening-courses': openingCoursesModal,
+  'opening-filter'({id}) {
+    trainerFilter=id || 'all'
+    openingCoursesModal()
+  },
+  'pick-trainer-line'({id}) { openOpeningTrainer(id, trainerMode) },
+  'opening-smart'() {
+    const next=pickSmartOpening(openingProgress)
+    const mode=openingProgress[next.id]?.seen ? 'drill' : 'learn'
+    openOpeningTrainer(next.id, mode)
+  },
+  'opening-trainer-mode'({id}) {
+    if(!trainerLine) return
+    openOpeningTrainer(trainerLine.id, id)
+  },
+  'opening-step'() {
+    if(phase!=='opening' || trainerMode!=='learn' || !trainerLine) return
+    if(cursor<log.length) {
+      const m=log[cursor]
+      playSound(m.san.includes('+')||m.san.includes('#')?'check':m.captured?'capture':'move')
+      jumpTrainer(cursor+1, true)
+    }
+  },
+  'opening-restart'() {
+    if(!trainerLine) return
+    openOpeningTrainer(trainerLine.id, trainerMode)
+  },
+  'opening-hint'() {
+    if(phase!=='opening' || trainerMode!=='drill' || trainerStatus!=='active' || !trainerLine) return
+    const step=trainerLine.steps[log.length]
+    if(!step) return
+    if(!hint) trainerMistakes++
+    hint=step.move
+    const expectedSan=game.moves({verbose:true}).find(m=>m.lan===step.move)?.san || step.move
+    reply=`Подсказка: сыграй ${expectedSan}. ${step.why}`
+    reaction='focus'
+    render()
+  },
+  'opening-sparring'() {
+    if(!trainerLine) return
+    cancel()
+    config.openingId=trainerLine.id
+    config.openingMode='position'
+    config.side=trainerLine.side
+    save('prefs',config)
+    game=new Chess()
+    log=[]
+    cursor=0
+    result=null
+    start()
   },
   puzzles() { openPuzzles() },
   openings: openingsModal,
@@ -1070,7 +1492,7 @@ const actions={
     const ratio=box && e?.detail ? (e.clientX-box.left)/box.width : cursor/log.length
     jump(Math.round(Math.max(0,Math.min(1,ratio))*log.length))
   },
-  promote({id}) { closeModal(); if(phase==='puzzle') puzzleMove(id); else makeMove(id) },
+  promote({id}) { closeModal(); if(phase==='puzzle') puzzleMove(id); else if(phase==='opening') trainerMove(id); else makeMove(id) },
   flip(){ view=other(view); drawBoard() },
   first:()=>jump(0), last:()=>jump(log.length), prev:()=>jump(cursor-1), next:()=>jump(cursor+1),
   jump:({n})=>jump(+n),
