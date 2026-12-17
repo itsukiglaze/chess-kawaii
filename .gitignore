@@ -1,0 +1,8 @@
+node_modules/
+dist/
+tmp/
+.vercel
+.env*
+reference.png
+*.log
+sites/chess-kawaii/

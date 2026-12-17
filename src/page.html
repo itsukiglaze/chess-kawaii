@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#201f23">
+<title>Chess.kawaii — Шахматный клуб</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ctext x='0' y='40' font-size='44' fill='%23ffaccb'%3E%E2%99%9E%3C/text%3E%3C/svg%3E">
+<style>/*styles*/</style>
+</head>
+<body data-page="setup">
+<header>
+  <div class="top">
+    <div class="brand">
+      <svg viewBox="0 0 50 48" aria-hidden="true">
+        <path fill="#ffabcd" d="M8 41h30q4 0 4 5H4q0-5 4-5ZM9 38c0-11 14-14 14-20-3 4-6 4-9 5l-4 4q-3 2-6-2l-2-3q-1-2 2-5l9-10-1-6q6 1 8 5c16-1 20 13 18 25l-2 7Z"/>
+        <path fill="#26212a" d="m14 13 5-1-4 4-2-1z"/>
+        <path fill="#fff2f6" d="M39 8C32 1 26 11 39 18 52 11 46 1 39 8Z" transform="rotate(14 39 12)"/>
+        <path fill="#ffabcd" d="m44 20 1.6 4.3L50 26l-4.4 1.5L44 32l-1.4-4.5L38 26l4.6-1.7Z"/>
+      </svg>
+      <span>Chess<span>.kawaii</span></span>
+    </div>
+    <nav aria-label="Разделы">
+      <button data-action="play" class="active"><i data-icon="ChessKnight"></i>Играть</button>
+      <button data-action="history" title="Мои партии"><i data-icon="History"></i><span>Мои партии</span></button>
+    </nav>
+    <div class="toolbar">
+      <button class="tool" id="sound" data-action="sound" aria-label="Звук"></button>
+      <button class="tool" data-action="settings" aria-label="Настройки" title="Настройки"><i data-icon="Settings"></i></button>
+    </div>
+  </div>
+</header>
+<main>
+  <section id="table" aria-label="Шахматная доска">
+    <div id="top-player" class="player"></div>
+    <div id="board" aria-label="Шахматное поле"></div>
+    <div id="bottom-player" class="player"></div>
+  </section>
+  <aside id="panel">
+    <div id="heading"></div>
+    <div id="intro"></div>
+    <div id="setup">
+      <div id="groups" role="group" aria-label="Группы тренеров"></div>
+      <div id="coaches" role="group" aria-label="Выбор тренера"></div>
+      <div class="side-row">
+        <span>Цвет фигур</span>
+        <div id="sides" role="group" aria-label="Цвет фигур"></div>
+      </div>
+      <button class="primary" data-action="start"><i data-icon="Play"></i>Начать партию</button>
+    </div>
+    <div id="live" hidden></div>
+  </aside>
+</main>
+<dialog id="modal" aria-labelledby="dialog-title"></dialog>
+<div id="toast" role="status" hidden></div>
+<noscript>Для игры включите JavaScript в браузере.</noscript>
+<script>/*bundle*/</script>
+</body>
+</html>

@@ -1,0 +1,702 @@
+import { Chess } from 'chess.js'
+import { Engine } from './engine.js'
+import { hintText, replyText } from './coach.js'
+import { say, smallTalk } from './dialogue.js'
+import { createBoard, glyph } from './board.js'
+import { portrait, defaultPortrait, addPortraits } from './portraits.js'
+import { animateSpeech } from './speech.js'
+import { editProfile, guestGreeting } from './profile.js'
+import { interactions, moodAfterMove, tapSequence } from './expressions.js'
+import { $, icon, cat, stars, trainers, groups, themes, formats, enableSound, sound, showModal, closeModal, toast, delay } from './ui.js'
+import licenses from './licenses.js'
+
+// Keep existing local games and preferences after the Chess.kawaii rename.
+const key = 'dokiChess.v1.'
+function load(k, fallback) {
+  try { return JSON.parse(localStorage.getItem(key+k)) ?? fallback } catch { return fallback }
+}
+function save(k, data) {
+  try { localStorage.setItem(key+k,JSON.stringify(data)) } catch { /* Private windows may disallow storage. */ }
+}
+// Resume games from the previous build at exactly the same strength.
+const formerGuests={vera:['alya','Вера'],lida:['masha','Лида'],rina:['miku','Рина'],zoya:['teto','Зоя']}
+const coachId=id=>formerGuests[id]?.[0]??id
+const config = { id:'alya', side:'w', minutes:0, theme:'green', sound:true, coords:true, marks:true, ...load('prefs',{}) }
+config.id=coachId(config.id)
+const archive = load('games',[])
+const engine = new Engine()
+const other = color=>color==='w'?'b':'w'
+const trainer = ()=>trainers[config.id]
+const line = event=>say(config.id,event)
+const groupSelection = {club:'monika',guests:'alya'}
+const jokes = {}, compliments={}, specials={}
+let reaction='neutral', boardMood='neutral', analysisMood='focus'
+let greeting=line('intro'), previousMove='', repeated=false, warned=false
+let waitLine='', finishedLine='', beforeHint=''
+const playSound = type=>config.sound && sound(type,config.id)
+const thinking = ()=>phase==='game' && game.turn()!==human
+const compact = ()=>matchMedia('(max-width: 820px)').matches
+let phase='setup', game=new Chess(), log=[], human='w', view='w', time={}, tickAt=0,
+  hint='', pending='', reply='', cursor=0, result=null, serial=0, retry=false, egg=0, eggTimer, eggActive=false
+const renderBoard = createBoard({
+  onMove: requestMove,
+  onSetup: ()=>{ toast('Выберите тренера и нажмите «Начать партию»'); $('#panel').scrollIntoView({block:'nearest'}) },
+  onBlocked: ()=>{ if (phase==='game' && cursor!==log.length) jump(log.length) }
+})
+addPortraits()
+for(const el of document.querySelectorAll('[data-icon]')) el.outerHTML=icon(el.dataset.icon)
+const btn = (action, ico, label, attrs='') =>
+  `<button class="tool" type="button" data-action="${action}" aria-label="${label}" title="${label}" ${attrs}>${icon(ico)}</button>`
+const clockLabel = ms => {
+  const s=Math.max(0,Math.ceil(ms/1000))
+  return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`
+}
+function refreshSettings() {
+  document.body.dataset.theme=config.theme
+  const el=$('#sound')
+  el.innerHTML=icon(config.sound?'Volume2':'VolumeX')
+  el.title=config.sound?'Выключить звук':'Включить звук'
+  el.setAttribute('aria-label', el.title)
+  el.setAttribute('aria-pressed', String(config.sound))
+  save('prefs',config)
+}
+function avatar(id,mood='neutral') {
+  return `<span class="avatar ${id}">${id==='me'?cat:portrait(id,mood)}</span>`
+}
+function player(c) {
+  const me = c===human
+  const active = phase==='game' && game.turn()===c
+  const pieces = log.slice(0,cursor).filter(m=>m.color===c && m.captured).map(m=>m.captured)
+    .sort((a,b)=>'pnbrq'.indexOf(a)-'pnbrq'.indexOf(b))
+  const score = log.slice(0,cursor).reduce((n,m)=>{
+    const value = {p:1,n:3,b:3,r:5,q:9}
+    return n+((value[m.captured]||0)+(m.promotion?value[m.promotion]-1:0))*(m.color===c?1:-1)
+  },0)
+  const captured = pieces.map(p=>`<i>${glyph(other(c),p)}</i>`).join('')
+  const timer = config.minutes ? `<strong data-time="${c}">${clockLabel(time[c])}</strong>` : icon('InfinityIcon')
+  const clock = phase==='setup'
+    ? `<button class="clock" data-action="time" title="Контроль времени" aria-label="Контроль времени">${icon('Clock3')}${timer}${icon('ChevronDown')}</button>`
+    : `<div class="clock ${active?'ticking':''}">${icon('Clock3')}${timer}</div>`
+  return `${avatar(me?'me':config.id,boardMood)}
+    <div class="player-info">
+      <div class="name">${me?'Вы':trainer().name}${me?'':`<span class="elo" title="Примерный рейтинг Эло">${trainer().elo}</span>`}
+        ${active?'<span class="turn-dot"></span>':''}</div>
+      ${captured?`<div class="taken">${captured}${score>0?`<b>+${score}</b>`:''}</div>`:''}
+    </div>
+    ${c===view && phase!=='setup'?btn('flip','ArrowDownUp','Перевернуть доску'):''}${clock}`
+}
+function drawBoard(animate=false) {
+  let position=game
+  const past=cursor!==log.length
+  if(past) position=cursor ? new Chess(log[cursor-1].after) : new Chess()
+  const mode=phase==='setup'?'setup':phase==='game'&&!thinking()&&!past?'active':'blocked'
+  renderBoard(position, { view, mode, coords:config.coords, marks:config.marks,
+    last:log[cursor-1], animate, hint:past && phase==='game'?'':hint })
+  $('#top-player').innerHTML=player(other(view))
+  $('#bottom-player').innerHTML=player(view)
+}
+function speech(message,pose=config.id,mood='neutral') {
+  boardMood=mood
+  const clickable=phase==='setup'&&!eggActive
+  const tag=clickable?'button':'div'
+  const attr=clickable?'data-action="react" title="Нажмите на портрет, чтобы увидеть реакцию" aria-label="Показать следующую эмоцию"':''
+  $('#intro').innerHTML=`<${tag} ${attr} class="speaker ${config.id}" data-mood="${mood}">
+    ${icon('Heart','float-heart')}${stars}${portrait(pose,mood,'speaker')}
+    </${tag}><div class="bubble${message.length>75?' longer':''}" aria-live="polite"></div>`
+  if(phase==='setup') $('.bubble').textContent=message
+  else {
+    $('.bubble').innerHTML=message
+    animateSpeech($('.speaker'),$('.bubble').textContent)
+  }
+}
+function introduce(greet=false) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const bubble=$('.bubble'), text=bubble.innerText, stage=$('.speaker')
+  const id=config.id
+  const welcome=greet&&!stage.querySelector('.custom')
+  if(welcome) stage.querySelector('.portrait').outerHTML=portrait(id,'joy','speaker')
+  animateSpeech(stage,text,18)
+  // Reveal the original line in place so the bubble keeps its final height.
+  const tail=document.createElement('span')
+  tail.style.visibility='hidden'
+  const shown=document.createTextNode('')
+  bubble.setAttribute('aria-live','off')
+  bubble.setAttribute('aria-label',text)
+  bubble.replaceChildren(shown,tail)
+  const since=performance.now()
+  function frame(now) {
+    if (!bubble.isConnected) return
+    const length=Math.min(text.length,4+Math.max(0,Math.floor((now-since)/18)))
+    shown.data=text.slice(0,length)
+    tail.textContent=text.slice(length)
+    if(length<text.length) requestAnimationFrame(frame)
+    else if(welcome) {
+      setTimeout(()=>{
+        if(stage.isConnected) stage.querySelector('.portrait').outerHTML=portrait(id,'neutral','speaker')
+      },850)
+    }
+  }
+  frame(since)
+}
+function renderSetup() {
+  human=config.side==='b'?'b':'w'
+  view=human
+  time={w:config.minutes*60000,b:config.minutes*60000}
+  $('#heading').innerHTML=`${stars}<h1>Выберите тренера</h1>${stars}`
+  const group=trainer().group
+  groupSelection[group]=config.id
+  const aside=interactions[config.id]?.tap[reaction]
+  speech(aside||guestGreeting(config.id,greeting), config.id, reaction)
+  $('#groups').innerHTML=Object.entries(groups).map(([id,g])=>
+    `<button data-action="group" data-id="${id}" aria-pressed="${id===group}">${icon(g.icon)}${g.name}</button>`).join('')
+    +(group==='guests'?btn('profile','Pencil','Изменить карточку гостя'):'')
+  $('#coaches').innerHTML=Object.entries(trainers).filter(([,t])=>t.group===group).map(([id,t])=>
+    `<button data-action="coach" data-id="${id}" aria-pressed="${id===config.id}" class="coach ${id}" aria-label="${t.name}, около ${t.elo} Эло">
+      <span class="art">${icon(t.icon,'motif')}${portrait(id,'neutral','card')}</span>
+      <span class="card-label"><strong title="${t.name}">${t.name}</strong><span title="Примерный рейтинг Эло">${t.elo} <small>Эло</small></span></span>
+      ${id===config.id?`<span class="badge">${icon('Check')}</span>`:''}
+    </button>`).join('')
+  const sides={w:'Белые',random:'Случайный цвет',b:'Чёрные'}
+  $('#sides').innerHTML=Object.entries(sides).map(([id,name])=>
+    `<button data-action="side" data-id="${id}" aria-label="${name}" title="${name}" aria-pressed="${config.side===id}">${id==='random'?icon('Shuffle'):glyph(id,'p')}</button>`).join('')
+}
+function render(animate=false) {
+  document.body.dataset.page=phase
+  $('#live').hidden=phase==='setup'
+  $('#setup').hidden=phase!=='setup'
+  if(phase==='setup') renderSetup()
+  else renderLive()
+  drawBoard(animate)
+}
+function currentMood() {
+  if(pending==='review' || pending==='hint') return 'focus'
+  if(hint && (phase!=='game'||cursor===log.length)) return phase==='game'?'focus':analysisMood
+  if(cursor!==log.length) return 'neutral'
+  if(result) {
+    if(result.code==='½–½') return 'shy'
+    return result.code===(human==='w'?'1–0':'0–1')?'surprise':'joy'
+  }
+  if(retry) return 'sad'
+  if(thinking()) {
+    const move=log.at(-1)
+    if(move?.captured==='q'||move?.promotion||game.inCheck()) return 'surprise'
+    return 'focus'
+  }
+  return reaction
+}
+function renderLive() {
+  const done=phase!=='game', past=cursor!==log.length
+  const title = done ? (phase==='review'?'Просмотр партии':result.title) :
+    past ? 'Просмотр ходов' : retry ? 'Движок остановлен' : thinking() ? trainer().name+' думает…' :
+    game.inCheck()?'Вам шах!':'Ваш ход'
+  $('#heading').innerHTML=`${stars}<h1>${title}</h1>${stars}`
+  const canReview=log.some(m=>m.color===human)
+  const summary=done?`${phase==='review'?result.title+' · ':''}${result.code} · ${result.reason}`:''
+  const info=done ? (pending==='review'?waitLine:hint?reply:
+    `<b class="score-summary">${summary}</b>${finishedLine}`) :
+    past ? 'Сейчас ты смотришь прошлые ходы. Вернёмся к партии?' :
+    retry ? 'Не удалось получить ход. Попробуем ещё раз?' :
+    thinking() || pending==='hint' ? waitLine : reply
+  speech(info,config.id,currentMood())
+  const san=(m,n)=>m ? `<button class="san ${cursor===n?'current':''}" data-action="jump" data-n="${n}">${m.san}</button>` : ''
+  let rows=''
+  for(let i=0;i<log.length;i+=2) {
+    rows+=`<div class="line"><b>${1+i/2}.</b>${san(log[i],i+1)}${san(log[i+1],i+2)}</div>`
+  }
+  const controls = done ?
+    `<div class="game-actions">
+      ${canReview?`<button class="secondary" data-action="analyse" ${pending?'disabled':''}>${icon('Lightbulb')}${hint?'Скрыть совет':'Разбор хода'}</button>`:''}
+      <button class="secondary" data-action="pgn">${icon('Download')}Скачать PGN</button></div>
+     <button class="primary" data-action="menu">${icon('RotateCcw')}Новая партия</button>` :
+    `<div class="game-actions">
+      <button class="secondary" data-action="undo" ${!log.some(m=>m.color===human)?'disabled':''}>${icon('Undo2')}Отменить ход</button>
+      ${log.some(m=>m.color===human) ?
+        `<button class="secondary" data-action="resign">${icon('Flag')}Сдаться</button>` :
+        `<button class="secondary" data-action="menu">${icon('ChevronLeft')}К тренерам</button>`}
+    </div>${retry ? `<button class="primary" data-action="retry">Повторить</button>` : past ?
+      `<button class="primary" data-action="last">К партии ${icon('ChevronsRight')}</button>` :
+      `<button class="primary" data-action="hint" ${thinking() || pending?'disabled':''}>${icon('Lightbulb')}${hint?'Скрыть подсказку':'Подсказка'}</button>`}`
+  $('#live').innerHTML=`<section class="notation">
+    <div class="move-head">${icon('List')}Ходы <span>${formats[config.minutes]}</span>
+      ${done?'':`<button data-action="talk" ${thinking()||pending||past?'disabled':''}>${icon('MessagesSquare')}Поговорить</button>`}</div>
+    <div class="moves">${rows||'<div class="empty">Здесь появятся ходы партии</div>'}</div>
+    <div class="nav-moves">
+      ${btn('first','ChevronsLeft','Начало',cursor?'':'disabled')}
+      ${btn('prev','ChevronLeft','Назад',cursor?'':'disabled')}
+      ${btn('next','ChevronRight','Вперёд',past?'':'disabled')}
+      ${btn('last','ChevronsRight','Конец',past?'':'disabled')}
+    </div>
+    </section>${controls}`
+  const moves=$('.moves'), current=$('.san.current')
+  if(current) moves.scrollTop=current.offsetTop-moves.clientHeight/2+18
+}
+function jump(n) {
+  if(phase!=='game') cancel()
+  cursor=Math.max(0,Math.min(log.length,n))
+  render()
+}
+async function analyse() {
+  if(phase==='game'||pending) return
+  if(hint) { hint=''; render(); return }
+  // Review the selected player move, or the most recent one in the score.
+  let at=Math.max(0,cursor-1)
+  if(log[at]?.color!==human) at+=at>0?-1:1
+  if(log[at]?.color!==human) return
+  const position=new Chess(log[at].before)
+  const id=++serial
+  cursor=at
+  pending='review'
+  waitLine=line('hintWait')
+  render()
+  try {
+    const {best}=await engine.search(position.fen(),{moves:log.slice(0,at).map(m=>m.lan),timeMs:600})
+    if(id!==serial) return
+    const played=log[at]
+    analysisMood=played.lan===best?'joy':'focus'
+    const comment=hintText(position,best,config.id)
+    reply=played.lan===best ? `${line('praise')} ${played.san} — лучший ход. `+comment.replace(/^.*?[.!] /,'') :
+      `В партии — ${played.san}. ${comment}`
+    hint=best
+  } catch(err) {
+    if(id!==serial) return
+    toast('Не удалось разобрать ход. Попробуйте ещё раз.')
+  }
+  pending=''
+  render()
+}
+function cancel() {
+  serial++
+  engine.cancel()
+  pending=''
+  retry=false
+  hint=''
+}
+function setup() {
+  cancel()
+  clearEgg()
+  closeModal()
+  save('current',null)
+  phase='setup'
+  game=new Chess()
+  log=[]
+  cursor=0
+  result=null
+  reaction='neutral'
+  greeting=line('intro')
+  render()
+  window.scrollTo(0,0)
+}
+function start() {
+  clearEgg()
+  closeModal()
+  phase='game'
+  human=config.side==='random'?(Math.random()<0.5?'w':'b'):config.side
+  view=human
+  tickAt=performance.now()
+  previousMove=''
+  repeated=warned=false
+  reply=line('start')
+  reaction=config.id==='alya' && reply.includes('«')?'shy':'neutral'
+  if(thinking()) waitLine=line('thinking')
+  playSound('start')
+  render()
+  saveCurrent()
+  if (compact()) window.scrollTo(0,0)
+  if(thinking()) search(false)
+}
+function requestMove(from,to,promotion) {
+  if(phase!=='game'||thinking()||cursor!==log.length) return
+  if(promotion) {
+    const pieces={q:'Ферзь',r:'Ладья',b:'Слон',n:'Конь'}
+    showModal('Превращение пешки',`<div class="promote">${Object.entries(pieces).map(([p,title])=>
+      `<button data-action="promote" data-id="${from+to+p}" aria-label="${title}">${glyph(human,p)}</button>`).join('')}</div>`)
+  } else makeMove(from+to)
+}
+function makeMove(uci) {
+  if(phase!=='game' || tick()) return
+  const move=game.move(uci)
+  cancel()
+  log.push(move)
+  cursor=log.length
+  tickAt=performance.now()
+  if(game.isCheckmate()) return finish(other(game.turn()),'Мат')
+  if(game.isDraw()) return finish(null,game.isStalemate()?'Пат':game.isThreefoldRepetition()?'Троекратное повторение':
+    game.isInsufficientMaterial()?'Недостаточно фигур для мата':'Правило 50 ходов')
+  playSound(game.inCheck()?'check':move.captured?'capture':'move')
+  if(thinking()) {
+    repeated=move.lan===previousMove
+    previousMove=''
+    waitLine=line('thinking')
+  } else {
+    reply=replyText(game,config.id,{repeat:repeated})
+    reaction=moodAfterMove(game,log,repeated)
+    if(reaction==='neutral'&&config.id==='alya'&&reply.includes('«')) reaction='shy'
+    repeated=false
+  }
+  render(move.color!==human)
+  saveCurrent()
+  if(thinking()) search(false)
+}
+async function search(forHint) {
+  const id=++serial
+  pending=forHint?'hint':'move'
+  if(forHint) {
+    waitLine=line('hintWait')
+    beforeHint=reply
+    renderLive()
+  }
+  try {
+    const [{best}] = await Promise.all([
+      engine.search(game.fen(),{ moves:log.map(m=>m.lan), elo:forHint?undefined:trainer().elo,
+        timeMs:forHint?550:trainer().elo>=1900?700:430 }),
+      delay(forHint?0:config.minutes?600:980)
+    ])
+    if(id!==serial) return
+    if(!best) throw new Error('No legal reply')
+    pending=''
+    if(forHint) {
+      reply=hintText(game,best,config.id)
+      hint=best
+      render()
+    } else makeMove(best)
+  } catch(err) {
+    if(id!==serial || err.name==='AbortError') return
+    console.error(err)
+    pending=''
+    if(forHint) toast('Подсказка недоступна. Попробуйте ещё раз.')
+    else retry=true
+    render()
+  }
+}
+function undo() {
+  if(phase!=='game'||!log.some(m=>m.color===human)||tick()) return
+  cancel()
+  do { game.undo(); previousMove=log.pop().lan } while(game.turn()!==human && log.length>0)
+  cursor=log.length
+  reply=line('undo')
+  reaction=config.id==='alya'?'shy':'joy'
+  tickAt=performance.now()
+  render()
+  saveCurrent()
+}
+function tick() {
+  if(phase!=='game'||!config.minutes||retry) return false
+  if(pending && !engine.ready) { tickAt=performance.now(); return false }
+  const c=game.turn()
+  const now=performance.now()
+  time[c]=Math.max(0,time[c]-(now-tickAt))
+  tickAt=now
+  if(time[c]<=0) {
+    finish(other(c), 'Время истекло')
+    return true
+  }
+  if(c===human && time[c]<30000 && !warned) {
+    warned=true
+    toast(line('lowTime'))
+  }
+  const el=$(`[data-time="${c}"]`)
+  if(el){
+    el.textContent=clockLabel(time[c])
+    el.classList.toggle('urgent',time[c]<30000)
+  }
+  return false
+}
+setInterval(tick,200)
+function snapshot() {
+  return {id:config.id, human, minutes:config.minutes, time:{...time}, moves:log.map(m=>m.lan),date:Date.now(), result}
+}
+function saveCurrent() { if(phase==='game') save('current',snapshot()) }
+window.addEventListener('pagehide',saveCurrent)
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) saveCurrent() })
+function outcomeLine() {
+  const won=result.code===(human==='w'?'1–0':'0–1')
+  if(result.reason==='Время истекло') return line(won?'timeWin':'timeLoss')
+  if(result.reason==='Вы сдались') return line('resign')
+  return line(result.code==='½–½'?'draw':won?'win':'loss')
+}
+function finish(winner,reason) {
+  cancel()
+  closeModal()
+  phase='done'
+  cursor=log.length
+  result={title:winner?(winner===human?'Вы победили!':'Вы проиграли'):'Ничья',
+    code:winner?(winner==='w'?'1–0':'0–1'):'½–½', reason}
+  finishedLine=outcomeLine()
+  archive.unshift(snapshot())
+  archive.length=Math.min(archive.length,50)
+  save('games',archive)
+  save('current',null)
+  render(true)
+  playSound(!winner?'end':winner===human?'win':'loss')
+}
+function restore(item) {
+  const restored=new Chess()
+  const moves=item.moves.map(uci=>restored.move(uci))
+  cancel()
+  closeModal()
+  clearEgg()
+  config.id=coachId(item.id)
+  config.minutes=item.minutes
+  human=item.human
+  view=human
+  time={...item.time}
+  tickAt=performance.now()
+  game=restored
+  log=moves
+  cursor=log.length
+  result=item.result
+  reaction='neutral'
+  phase=result?'review':'game'
+  previousMove=''
+  repeated=warned=false
+  if(result) finishedLine=outcomeLine()
+  else if(thinking()) waitLine=line('thinking')
+  else reply=line('resume')
+  render()
+  if(thinking()) search(false)
+}
+function download() {
+  const day=new Date(gameDate())
+  const pgnDate=[day.getFullYear(),day.getMonth()+1,day.getDate()].map(s=>String(s).padStart(2,'0')).join('.')
+  const record=new Chess()
+  record.header('Event','Chess.kawaii','Site','Local','White',human==='w'?'Player':trainer().name,
+    'Black',human==='b'?'Player':trainer().name,'Date',pgnDate,'Round','1',
+    'Result',result?.code.replace('½–½','1/2-1/2').replace('–','-')||'*',
+    'TimeControl',config.minutes?String(config.minutes*60):'-')
+  log.forEach(m=>record.move(m.lan))
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([record.pgn()],{type:'application/x-chess-pgn'}))
+  a.download=`Chess.kawaii-${config.id}-${pgnDate}.pgn`
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+function gameDate() { return archive.find(g=>g.result===result)?.date ?? Date.now() }
+
+function settings() {
+  const toggle=(k,label)=>`<button class="setting" data-action="toggle" data-id="${k}" role="switch" aria-checked="${config[k]}">${label}<span class="switch"></span></button>`
+  showModal('Настройки',`
+    <h3>Цвет доски</h3>
+    <div class="themes">${Object.entries(themes).map(([key,label])=>`<button class="theme" data-action="theme" data-theme="${key}" aria-pressed="${config.theme===key}"><span></span>${label}</button>`).join('')}</div>
+    ${toggle('coords','Координаты на доске')}${toggle('marks','Возможные ходы')}${toggle('sound','Звук')}
+    ${phase==='setup'?`<button class="setting" data-action="time">Контроль времени <span>${formats[config.minutes]} ${icon('ChevronRight')}</span></button>`:''}
+    <button class="setting" data-action="about">Об игре и уровнях Эло ${icon('CircleHelp')}</button>
+    <button class="primary" data-action="close">Готово</button>`)
+}
+function timeOptions() {
+  showModal('Контроль времени', `<p>У каждого игрока свой запас времени, без добавления за ход.</p>
+    <div class="times">${Object.entries(formats).map(([id,name])=>`<button class="setting" data-action="duration" data-id="${id}">${name}${+id===config.minutes?icon('Check'):''}</button>`).join('')}</div>`)
+}
+function history() {
+  const active=phase==='game'
+  const entries=archive.map((g,i)=>{
+    const date = new Date(g.date).toLocaleDateString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
+    return `<button class="record" data-action="open-game" data-n="${i}" ${active?'disabled':''}>
+      ${avatar(g.id)}
+      <span><b>${formerGuests[g.id]?.[1]??trainers[g.id].name}</b> · ${trainers[coachId(g.id)].elo}<small>${date}</small></span>
+      <span>${g.result.title}<small>${g.result.code}</small></span>${icon('ChevronRight')}</button>`
+  }).join('')
+  showModal('Мои партии',entries?`<p>${active?'Завершите текущую партию, чтобы открыть запись.':'Здесь хранятся последние 50 партий в этом браузере.'}</p>${entries}`:
+    `<div class="placeholder">${icon('History')}<h3>Пока нет партий</h3><p>Завершите первую партию, чтобы посмотреть её ходы или скачать запись в PGN.</p></div><button class="primary" data-action="close">Вернуться к игре</button>`)
+}
+function talk() {
+  if(phase!=='game'||thinking()||pending||cursor!==log.length) return
+  const scene=interactions[config.id]
+  specials[config.id]=0
+  const mood=currentMood()
+  showModal(trainer().name,`
+    <div class="chat-stage ${config.id}" data-mood="${mood}">
+      ${portrait(config.id,mood,'speaker')}
+      <div id="chat-answer" class="bubble" aria-live="polite"></div>
+    </div>
+    <div class="chat-topics">
+      <button class="secondary" data-action="ask" data-id="joke">${icon('Smile')}${['Рассмеши меня','Ещё одну!','Расскажи секрет'][(jokes[config.id]??0)%3]}</button>
+      <button class="secondary" data-action="ask" data-id="score">${icon('ChartNoAxesColumn')}Кто ведёт?</button>
+      <button class="secondary" data-action="ask" data-id="compliment">${icon('Heart')}Комплимент</button>
+      <button class="secondary" data-action="ask" data-id="special">${icon(trainer().icon)}${scene.question}</button>
+    </div>
+    ${config.minutes?'<small>Во время разговора часы идут.</small>':''}
+    <button class="primary" data-action="close">К партии</button>`,'chat')
+  $('#chat-answer').textContent=reply
+  animateSpeech($('.chat-stage'),reply)
+}
+function ask({id}) {
+  if(phase!=='game'||thinking()||!$('#chat-answer')) return
+  const n=jokes[config.id]??0
+  let message, mood='neutral'
+  if(id==='special') {
+    const scene=interactions[config.id]
+    const i=specials[config.id]??0
+    const step=scene.answers[i]
+    mood=step[0]
+    message=step[1]
+    specials[config.id]=(i+1)%scene.answers.length
+    const next=specials[config.id]===0?scene.question:'А дальше?'
+    $('.chat-topics [data-id="special"]').innerHTML=icon(trainer().icon)+next
+  } else if(id==='compliment') {
+    const i=compliments[config.id]??0
+    message=smallTalk(game,config.id,id,i)
+    compliments[config.id]=i+1
+    mood='shy'
+  } else {
+    message=smallTalk(game,config.id,id,n)
+    mood=id==='score'?'focus':n%3===2?'shy':'joy'
+  }
+  $('#chat-answer').textContent=message
+  const stage=$('.chat-stage')
+  stage.dataset.mood=mood
+  stage.querySelector('.portrait').outerHTML=portrait(config.id,mood,'speaker')
+  animateSpeech(stage,message)
+  if(id==='joke') {
+    jokes[config.id]=n+1
+    const label=['Ещё одну!','Расскажи секрет','Рассмеши меня'][n%3]
+    $('.chat-topics [data-id="joke"]').innerHTML=icon('Smile')+label
+  }
+  for(const b of document.querySelectorAll('.chat-topics button'))
+    b.setAttribute('aria-pressed',String(b.dataset.id===id))
+  playSound(mood==='joy'?'joke':'choose')
+}
+function clearEgg() {
+  clearTimeout(eggTimer)
+  egg=0
+  eggActive=false
+  $('#panel').classList.remove('glitch')
+}
+function coachSelect(id) {
+  if(eggActive) { clearEgg(); render(); return }
+  if(id==='monika'&&config.id===id) egg++
+  else egg=0
+  config.id=id
+  reaction='neutral'
+  greeting=line('intro')
+  save('prefs',config)
+  render()
+  if(egg>=3) {
+    eggActive=true
+    $('#panel').classList.add('glitch')
+    speech('Just Monika.','glitch')
+    playSound('glitch')
+    $('.coach.monika .art').innerHTML=portrait('glitch')
+    for (const otherId of ['natsuki','yuri']) {
+      $(`.coach.${otherId} .art`).innerHTML=portrait(otherId+'-surprised')
+    }
+    const keys=['sayori','yuri','natsuki']
+    const glitchCard = ()=>{
+      if(!keys.length) {
+        eggTimer=setTimeout(()=>{clearEgg();render()},3200)
+        return
+      }
+      const key=keys.shift()
+      $(`.coach.${key}`).innerHTML='<span class="just">Just Monika.<b>OK</b></span>'
+      eggTimer=setTimeout(glitchCard,550)
+    }
+    glitchCard()
+  } else {
+    playSound('choose')
+    introduce(true)
+  }
+}
+const actions={
+  sound() {
+    config.sound=!config.sound
+    refreshSettings()
+    playSound('choose')
+  },
+  play() {
+    if(phase==='review'||phase==='done') setup()
+    else if(phase==='game') jump(log.length)
+    window.scrollTo(0,0)
+  },
+  settings, history, time:timeOptions, talk, ask,
+  theme({theme}) { config.theme=theme; refreshSettings(); settings() },
+  toggle({id}) { config[id]=!config[id]; refreshSettings(); drawBoard(); settings() },
+  duration({id}) { clearEgg(); config.minutes=Number(id); save('prefs',config); closeModal(); render() },
+  about() {
+    showModal('Chess.kawaii',`
+      <p>Выберите тренера, цвет и при желании время на часах. Нажмите на фигуру и поле назначения или перетащите фигуру. В партии можно взять ход назад и попросить совет.</p>
+      <h3>Сила тренеров</h3>
+      <p>Эло помогает выбрать сложность. На уровнях 600–1200 различаются глубина поиска и вероятность слабого хода. На уровнях 1500–2200 действует ограничение силы Stockfish. Рейтинги ориентировочные.</p>
+      <p>Нажмите на большой портрет несколько раз, чтобы увидеть разные эмоции. Во время своего хода нажмите «Поговорить». У каждого тренера своя сценка из трёх реплик. «Кто ведёт?» сравнивает стоимость оставшихся фигур.</p>
+      <p>Игра работает локально. Сохранения остаются в этом браузере.</p>
+      <p>Портреты литклуба взяты из предоставленного видео с подписью Chiru / @Megumicomp. Аля, Маша, Мику и Тэто нарисованы на предоставленном коллаже. Варианты мимики созданы на его основе. Неофициальный фан-проект.</p>
+      <p>Stockfish.js 17.1 Lite © 2025 Chess.com, LLC. GPLv3. <a href="https://github.com/nmrugg/stockfish.js/tree/602fd7e1a571a2be71f242942db90483731f2a1f" rel="noopener" target="_blank">Исходный код движка</a></p>
+      <details><summary>Авторы и лицензии</summary><pre></pre></details>`)
+    $('#modal pre').textContent=licenses
+  },
+  close:closeModal,
+  'open-game'({n}) { if(phase!=='game') restore(archive[n]) },
+  side({id}) { clearEgg(); config.side=id; save('prefs',config); render(); playSound('choose') },
+  group({id}) {
+    if(id===trainer().group) return
+    clearEgg()
+    coachSelect(groupSelection[id])
+  },
+  profile(){ editProfile(config.id,defaultPortrait,greeting,()=>{reaction='neutral';render()}) },
+  react(){
+    if(phase!=='setup'||eggActive) return
+    reaction=tapSequence[(tapSequence.indexOf(reaction)+1)%tapSequence.length]
+    render()
+    playSound(reaction==='joy'?'joke':'choose')
+    introduce()
+  },
+  coach({id}) { coachSelect(id) },
+  start, menu:setup, undo, pgn:download, analyse,
+  promote({id}) { closeModal(); makeMove(id) },
+  flip(){ view=other(view); drawBoard() },
+  first:()=>jump(0), last:()=>jump(log.length), prev:()=>jump(cursor-1), next:()=>jump(cursor+1),
+  jump:({n})=>jump(+n),
+  resign() {
+    showModal('Сдаться?',`<p>Тренер получит победу. Запись партии останется в истории.</p>
+      <div class="confirm"><button class="secondary" data-action="close">Продолжить</button>
+      <button class="red" data-action="confirm-resign">Сдаться</button></div>`)
+  },
+  'confirm-resign'(){ if(phase==='game') finish(other(human),'Вы сдались') },
+  retry(){ retry=false; tickAt=performance.now(); render(); search(false) },
+  hint(){
+    if(phase!=='game'||thinking()||pending) return
+    if(!hint) return search(true)
+    hint=''
+    reply=beforeHint
+    render()
+  },
+}
+document.addEventListener('click',e=>{
+  const el=e.target.closest('button[data-action]')
+  if(!el || el.disabled) return
+  if(config.sound||el.dataset.action==='sound'||el.dataset.id==='sound') enableSound()
+  actions[el.dataset.action]?.(el.dataset)
+})
+document.addEventListener('keydown',e=>{
+  if($('#modal').open||phase==='setup'||e.target.closest('#board')) return
+  if(e.key==='ArrowLeft') jump(cursor-1)
+  if(e.key==='ArrowRight') jump(cursor+1)
+})
+$('#modal').addEventListener('pointerdown',e=>{
+  if(e.target!==$('#modal')) return
+  const r=e.target.getBoundingClientRect()
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) closeModal()
+})
+refreshSettings()
+if(!engine.ready) {
+  const button=$('#setup [data-action="start"]')
+  const original=button.innerHTML
+  async function prepare() {
+    button.disabled=true
+    button.textContent='Загрузка Stockfish…'
+    try {
+      await engine.prepare()
+      button.innerHTML=original
+    } catch {
+      button.textContent='Загрузить движок ещё раз'
+    } finally {
+      button.disabled=false
+    }
+  }
+  button.addEventListener('click',e=>{
+    if(!engine.ready) { e.stopPropagation(); prepare() }
+  })
+  prepare()
+}
+const saved=load('current',null)
+if(saved) {
+  try { restore(saved) } catch { save('current',null); setup() }
+} else render()
