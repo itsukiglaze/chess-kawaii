@@ -10,6 +10,8 @@ import { editProfile, guestGreeting } from './profile.js'
 import { interactions, moodAfterMove, tapSequence } from './expressions.js'
 import { $, icon, cat, stars, trainers, themes, formats, enableSound, sound, showModal, closeModal, toast, delay } from './ui.js'
 import { analyzeGame, barFillPercent, formatEval, markClasses, renderEvalGraph, reviewComment, reviewEvalAt, terminalEval, toWhiteEval } from './review.js'
+import { detectOpening, getOpening, openingCatalog } from './openings.js'
+import { puzzleGroups, puzzles } from './puzzles.js'
 import licenses from './licenses.js'
 
 // Keep existing local games and preferences after the Chess.kawaii rename.
@@ -23,9 +25,10 @@ function save(k, data) {
 // Resume games from the previous build at exactly the same strength.
 const formerGuests={vera:['alya','Вера'],lida:['masha','Лида'],rina:['miku','Рина'],zoya:['teto','Зоя']}
 const coachId=id=>formerGuests[id]?.[0]??id
-const config = { id:'alya', side:'w', minutes:0, theme:'green', sound:true, coords:true, marks:true, evalBar:true, ...load('prefs',{}) }
+const config = { id:'alya', side:'w', minutes:0, theme:'green', sound:true, coords:true, marks:true, evalBar:true, openingId:null, openingMode:'guided', ...load('prefs',{}) }
 config.id=coachId(config.id)
 const archive = load('games',[])
+const solvedPuzzles = new Set(load('puzzles',[]))
 const engine = new Engine()
 const other = color=>color==='w'?'b':'w'
 const trainer = ()=>trainers[config.id]
@@ -40,7 +43,8 @@ const compact = ()=>matchMedia('(max-width: 820px)').matches
 const liveEvalCache = new Map()
 let phase='setup', game=new Chess(), log=[], human='w', view='w', time={}, tickAt=0,
   hint='', pending='', reply='', cursor=0, result=null, serial=0, retry=false, egg=0, eggTimer, eggActive=false,
-  review=null, reviewSummary=false, reviewProgress={done:0,total:0}, activeRecord=null, evalTimer=null
+  review=null, reviewSummary=false, reviewProgress={done:0,total:0}, activeRecord=null, evalTimer=null,
+  openingBook=null, puzzleIndex=0, puzzleStep=0, puzzleStatus='solving', puzzleHintStep=0, puzzleTimer=null
 const positionKey = (n = log.length) => log.slice(0, n).map(m => m.lan).join(' ')
 const renderBoard = createBoard({
   onMove: requestMove,
@@ -69,6 +73,18 @@ function avatar(id,mood='neutral') {
 }
 function player(c) {
   const me = c===human
+  if(phase==='puzzle') {
+    const p=puzzles[puzzleIndex]
+    const active=puzzleStatus==='solving' && game.turn()===c
+    const badge=me ? `${solvedPuzzles.size}/${puzzles.length}` : `${puzzleIndex+1}/${puzzles.length}`
+    return `${avatar(me?'me':config.id,boardMood)}
+      <div class="player-info">
+        <div class="name">${me?`Вы (${human==='w'?'Белые':'Чёрные'})`:trainer().name}${me?'':`<span class="elo" title="Рейтинг задачи">${p.rating}</span>`}
+          ${active?'<span class="turn-dot"></span>':''}</div>
+        <div class="subline">${me?'Решено задач':puzzleGroups[p.group]}</div>
+      </div>
+      ${c===view?btn('flip','ArrowDownUp','Перевернуть доску'):''}<div class="clock">${icon(me?'Check':'Sparkles')}<strong>${badge}</strong></div>`
+  }
   const active = phase==='game' && game.turn()===c
   const pieces = log.slice(0,cursor).filter(m=>m.color===c && m.captured).map(m=>m.captured)
     .sort((a,b)=>'pnbrq'.indexOf(a)-'pnbrq'.indexOf(b))
@@ -92,7 +108,7 @@ function player(c) {
 function updateEvalBar() {
   const bar=$('#eval-bar')
   if(!bar) return
-  if(phase==='setup' || !config.evalBar) { bar.hidden=true; return }
+  if(phase==='setup' || phase==='puzzle' || !config.evalBar) { bar.hidden=true; return }
   bar.hidden=false
   bar.dataset.view=view
   let data=review ? reviewEvalAt(review, cursor) : liveEvalCache.get(positionKey(cursor))
@@ -126,7 +142,8 @@ function drawBoard(animate=false) {
   let position=game
   const past=cursor!==log.length
   if(past) position=cursor ? new Chess(log[cursor-1].after) : new Chess()
-  const mode=phase==='setup'?'setup':phase==='game'&&!thinking()&&!past?'active':'blocked'
+  const activePuzzle=phase==='puzzle' && puzzleStatus==='solving' && game.turn()===human
+  const mode=phase==='setup'?'setup':(activePuzzle || (phase==='game'&&!thinking()&&!past))?'active':'blocked'
   const mark=review && cursor>0 ? review.plies[cursor-1]?.mark || '' : ''
   renderBoard(position, { view, mode, coords:config.coords, marks:config.marks,
     last:log[cursor-1], mark, markClass:mark ? markClasses[mark] : '',
@@ -191,6 +208,13 @@ function renderSetup() {
       <span class="card-label"><strong title="${t.name}">${t.name}</strong><span title="Примерный рейтинг Эло">${t.elo}</span></span>
       ${id===config.id?`<span class="badge">${icon('Check')}</span>`:''}
     </button>`).join('')
+  const op=getOpening(config.openingId)
+  const opBtn=$('[data-action="openings"]')
+  if(opBtn) {
+    opBtn.dataset.active=String(!!op)
+    opBtn.querySelector('span').textContent=op ? op.short : 'Дебют'
+    opBtn.title=op ? `Дебют: ${op.name}` : 'Выбрать дебют для тренировки'
+  }
   const sides={w:'Белые',random:'Случайный цвет',b:'Чёрные'}
   $('#sides').innerHTML=Object.entries(sides).map(([id,name])=>
     `<button data-action="side" data-id="${id}" aria-label="${name}" title="${name}" aria-pressed="${config.side===id}">${id==='random'?icon('Shuffle'):glyph(id,'p')}</button>`).join('')
@@ -198,6 +222,9 @@ function renderSetup() {
 }
 function render(animate=false) {
   document.body.dataset.page=phase
+  const playNav=$('nav [data-action="play"]'), puzzleNav=$('nav [data-action="puzzles"]')
+  if(playNav) playNav.classList.toggle('active', phase!=='puzzle')
+  if(puzzleNav) puzzleNav.classList.toggle('active', phase==='puzzle')
   $('#live').hidden=phase==='setup'
   $('#setup').hidden=phase!=='setup'
   if(phase==='setup') renderSetup()
@@ -205,6 +232,11 @@ function render(animate=false) {
   drawBoard(animate)
 }
 function currentMood() {
+  if(phase==='puzzle') {
+    if(puzzleStatus==='solved') return 'joy'
+    if(puzzleStatus==='wrong') return 'sad'
+    return reaction
+  }
   if(pending==='review' || pending==='reviewAll' || pending==='hint') return 'focus'
   if(hint && (phase!=='game'||cursor===log.length)) return phase==='game'?'focus':analysisMood
   if(review && !reviewSummary && cursor>0 && cursor<=log.length) {
@@ -253,7 +285,42 @@ function renderReviewCard() {
     ${renderEvalGraph(review, cursor)}
   </div>`
 }
+function renderPuzzleLive() {
+  const p=puzzles[puzzleIndex]
+  const solved=puzzleStatus==='solved'
+  const past=cursor!==log.length
+  const title=solved ? 'Задача решена!' : p.title
+  $('#heading').innerHTML=`${stars}<h1>${title}</h1>${stars}`
+  speech(reply, config.id, currentMood())
+  const san=(m,n)=>m ? `<button class="san ${cursor===n?'current':''}" ${solved?'':'disabled'} data-action="jump" data-n="${n}"><span>${m.san}</span></button>` : ''
+  let rows=''
+  for(let i=0;i<log.length;i+=2) {
+    rows+=`<div class="line"><b>${1+i/2}.</b>${san(log[i],i+1)}${san(log[i+1],i+2)}</div>`
+  }
+  const controls=solved ?
+    `<div class="game-actions">
+      <button class="secondary" data-action="puzzle-retry">${icon('RotateCcw')}Заново</button>
+      <button class="secondary" data-action="puzzle-list">${icon('List')}Все задачи</button>
+    </div>
+    <button class="primary" data-action="puzzle-next">Следующая задача ${icon('ChevronRight')}</button>` :
+    `<div class="game-actions">
+      <button class="secondary" data-action="puzzle-list">${icon('List')}Задачи (${solvedPuzzles.size}/${puzzles.length})</button>
+      <button class="secondary" data-action="puzzle-next">Пропустить ${icon('ChevronRight')}</button>
+    </div>
+    <button class="primary" data-action="puzzle-hint">${icon('Lightbulb')}${puzzleHintStep===0?'Подсказка':'Показать ход'}</button>`
+  $('#live').innerHTML=`<section class="notation">
+    <div class="move-head">${icon('Sparkles')}${puzzleGroups[p.group]} <span>${solved?'Решено ✓':human==='w'?'Ход белых':'Ход чёрных'}</span></div>
+    <div class="moves">${rows||`<div class="empty">${p.title} · рейтинг ${p.rating}<br>${human==='w'?'Найди лучший ход за белых':'Найди лучший ход за чёрных'}</div>`}</div>
+    <div class="nav-moves">
+      ${btn('first','ChevronsLeft','Начало',solved&&cursor?'':'disabled')}
+      ${btn('prev','ChevronLeft','Назад',solved&&cursor?'':'disabled')}
+      ${btn('next','ChevronRight','Вперёд',solved&&past?'':'disabled')}
+      ${btn('last','ChevronsRight','Конец',solved&&past?'':'disabled')}
+    </div>
+    </section>${controls}`
+}
 function renderLive() {
+  if(phase==='puzzle') return renderPuzzleLive()
   const done=phase!=='game', past=cursor!==log.length
   const title = done ? (phase==='review'?'Просмотр партии':result.title) :
     past ? 'Просмотр ходов' : retry ? 'Движок остановлен' : thinking() ? trainer().name+' думает…' :
@@ -295,9 +362,16 @@ function renderLive() {
     </div>${retry ? `<button class="primary" data-action="retry">Повторить</button>` : past ?
       `<button class="primary" data-action="last">К партии ${icon('ChevronsRight')}</button>` :
       `<button class="primary" data-action="hint" ${thinking() || pending?'disabled':''}>${icon('Lightbulb')}${hint?'Скрыть подсказку':'Подсказка'}</button>`}`
+  const detected=detectOpening(log.slice(0,cursor))
+  const openingBanner=(openingBook?.active || detected) ? `<div class="opening-banner">${icon('BookOpen')}${
+    openingBook?.active
+      ? `<span>Тренировка: <b>${openingBook.name}</b> (${Math.min(log.length,openingBook.moves.length)}/${openingBook.moves.length})</span>`
+      : `<span>${detected.eco} · <b>${detected.name}</b></span>`
+  }</div>` : ''
   $('#live').innerHTML=`<section class="notation">
     <div class="move-head">${icon('List')}Ходы <span>${formats[config.minutes]}</span>
       ${done?'':`<button data-action="talk" ${thinking()||pending||past?'disabled':''}>${icon('MessagesSquare')}Поговорить</button>`}</div>
+    ${openingBanner}
     ${renderReviewCard()}
     <div class="moves">${rows||'<div class="empty">Здесь появятся ходы партии</div>'}</div>
     <div class="nav-moves">
@@ -311,7 +385,8 @@ function renderLive() {
   if(current) moves.scrollTop=current.offsetTop-moves.clientHeight/2+18
 }
 function jump(n) {
-  if(phase!=='game') cancel()
+  if(phase==='puzzle' && puzzleStatus!=='solved') return
+  if(phase!=='game' && phase!=='puzzle') cancel()
   reviewSummary=false
   cursor=Math.max(0,Math.min(log.length,n))
   render()
@@ -394,6 +469,7 @@ async function reviewAll() {
 }
 function cancel() {
   clearTimeout(evalTimer)
+  clearTimeout(puzzleTimer)
   serial++
   engine.cancel()
   pending=''
@@ -413,11 +489,92 @@ function setup() {
   review=null
   reviewSummary=false
   activeRecord=null
+  openingBook=null
   liveEvalCache.clear()
   reaction='neutral'
   greeting=line('intro')
   render()
   window.scrollTo(0,0)
+}
+function openPuzzles(idx=null) {
+  cancel()
+  clearEgg()
+  closeModal()
+  const target=idx!==null ? idx : Math.max(0, puzzles.findIndex(p=>!solvedPuzzles.has(p.id)))
+  puzzleIndex=((target%puzzles.length)+puzzles.length)%puzzles.length
+  const p=puzzles[puzzleIndex]
+  phase='puzzle'
+  game=new Chess(p.fen)
+  log=[]
+  cursor=0
+  result=null
+  review=null
+  openingBook=null
+  human=game.turn()
+  view=human
+  puzzleStep=0
+  puzzleStatus='solving'
+  puzzleHintStep=0
+  reaction='focus'
+  reply=`${p.title} (${puzzleGroups[p.group]}). ${human==='w'?'Ход белых.':'Ход чёрных.'}`
+  render()
+  if(compact()) window.scrollTo(0,0)
+}
+function puzzleMove(uci) {
+  if(phase!=='puzzle' || puzzleStatus!=='solving') return
+  const p=puzzles[puzzleIndex]
+  const expected=p.moves[puzzleStep]
+  const move=game.move(uci)
+  if(!move) return
+  log.push(move)
+  cursor=log.length
+  hint=''
+  const immediateMate=(p.group==='mate1'||p.group==='mate2') && game.isCheckmate()
+  if(uci===expected || immediateMate) {
+    puzzleStep++
+    if(puzzleStep>=p.moves.length || game.isCheckmate()) {
+      puzzleStatus='solved'
+      solvedPuzzles.add(p.id)
+      save('puzzles',[...solvedPuzzles])
+      playSound('win')
+      reaction='joy'
+      reply=`Решено! ${p.note}`
+      render(true)
+    } else {
+      playSound(game.inCheck()?'check':move.captured?'capture':'move')
+      reaction='surprise'
+      reply='Верно! Продолжай комбинацию…'
+      render(true)
+      const id=++serial
+      puzzleTimer=setTimeout(()=>{
+        if(id!==serial || phase!=='puzzle') return
+        const auto=game.move(p.moves[puzzleStep])
+        log.push(auto)
+        cursor=log.length
+        puzzleStep++
+        playSound(game.inCheck()?'check':auto.captured?'capture':'move')
+        reaction='focus'
+        reply='Твой решающий ход!'
+        render(true)
+      }, 380)
+    }
+  } else {
+    puzzleStatus='wrong'
+    playSound('loss')
+    reaction='sad'
+    reply='Не совсем так — попробуй другой ход!'
+    render(true)
+    const id=++serial
+    puzzleTimer=setTimeout(()=>{
+      if(id!==serial || phase!=='puzzle') return
+      game.undo()
+      log.pop()
+      cursor=log.length
+      puzzleStatus='solving'
+      reaction='focus'
+      render()
+    }, 550)
+  }
 }
 function start() {
   clearEgg()
@@ -432,9 +589,23 @@ function start() {
   tickAt=performance.now()
   previousMove=''
   repeated=warned=false
-  reply=line('start')
-  reaction=config.id==='alya' && reply.includes('«')?'shy':'neutral'
-  if(thinking()) waitLine=line('thinking')
+  const op=getOpening(config.openingId)
+  if(op && config.openingMode==='position') {
+    openingBook=null
+    for(const uci of op.moves) log.push(game.move(uci))
+    cursor=log.length
+    reply=`Начинаем с позиции «${op.name}» (${op.eco}). ${op.idea}`
+    reaction='focus'
+  } else if(op) {
+    openingBook={...op, active:true}
+    reply=`Отрабатываем дебют «${op.name}» (${op.line}). ${op.idea}`
+    reaction='focus'
+  } else {
+    openingBook=null
+    reply=line('start')
+    reaction=config.id==='alya' && reply.includes('«')?'shy':'neutral'
+  }
+  if(thinking()) waitLine=openingBook?.active ? `Играю «${openingBook.name}»…` : line('thinking')
   playSound('start')
   render()
   saveCurrent()
@@ -442,6 +613,15 @@ function start() {
   if(thinking()) search(false)
 }
 function requestMove(from,to,promotion) {
+  if(phase==='puzzle') {
+    if(puzzleStatus!=='solving' || game.turn()!==human) return
+    if(promotion) {
+      const pieces={q:'Ферзь',r:'Ладья',b:'Слон',n:'Конь'}
+      showModal('Превращение пешки',`<div class="promote">${Object.entries(pieces).map(([p,title])=>
+        `<button data-action="promote" data-id="${from+to+p}" aria-label="${title}">${glyph(human,p)}</button>`).join('')}</div>`)
+    } else puzzleMove(from+to)
+    return
+  }
   if(phase!=='game'||thinking()||cursor!==log.length) return
   if(promotion) {
     const pieces={q:'Ферзь',r:'Ладья',b:'Слон',n:'Конь'}
@@ -451,6 +631,7 @@ function requestMove(from,to,promotion) {
 }
 function makeMove(uci) {
   if(phase!=='game' || tick()) return
+  const expectedBook=openingBook?.active && log.length<openingBook.moves.length ? openingBook.moves[log.length] : ''
   const move=game.move(uci)
   cancel()
   log.push(move)
@@ -460,13 +641,30 @@ function makeMove(uci) {
   if(game.isDraw()) return finish(null,game.isStalemate()?'Пат':game.isThreefoldRepetition()?'Троекратное повторение':
     game.isInsufficientMaterial()?'Недостаточно фигур для мата':'Правило 50 ходов')
   playSound(game.inCheck()?'check':move.captured?'capture':'move')
+  let bookMsg=''
+  if(expectedBook) {
+    if(uci===expectedBook) {
+      if(log.length>=openingBook.moves.length) {
+        openingBook.active=false
+        bookMsg=`Линия «${openingBook.name}» разыграна! Дальше играем самостоятельно.`
+      } else if(!thinking()) {
+        bookMsg=`По теории (${openingBook.name}): ${move.san}. Твой ход!`
+      }
+    } else {
+      openingBook.active=false
+      const plan=new Chess(move.before).move(expectedBook)
+      bookMsg=`Отход от теории «${openingBook.name}» (по плану — ${plan.san}). Продолжаем партию!`
+    }
+  }
   if(thinking()) {
     repeated=move.lan===previousMove
     previousMove=''
-    waitLine=line('thinking')
+    waitLine=openingBook?.active && log.length<openingBook.moves.length
+      ? `Играю «${openingBook.name}»…`
+      : bookMsg || line('thinking')
   } else {
-    reply=replyText(game,config.id,{repeat:repeated})
-    reaction=moodAfterMove(game,log,repeated)
+    reply=bookMsg || replyText(game,config.id,{repeat:repeated})
+    reaction=bookMsg ? (uci===expectedBook?'joy':'surprise') : moodAfterMove(game,log,repeated)
     if(reaction==='neutral'&&config.id==='alya'&&reply.includes('«')) reaction='shy'
     repeated=false
   }
@@ -479,6 +677,13 @@ async function search(forHint) {
   clearTimeout(evalTimer)
   const id=++serial
   pending=forHint?'hint':'move'
+  if(!forHint && openingBook?.active && log.length<openingBook.moves.length) {
+    await delay(380)
+    if(id!==serial) return
+    pending=''
+    makeMove(openingBook.moves[log.length])
+    return
+  }
   if(forHint) {
     waitLine=line('hintWait')
     beforeHint=reply
@@ -512,6 +717,9 @@ function undo() {
   if(phase!=='game'||!log.some(m=>m.color===human)||tick()) return
   cancel()
   do { game.undo(); previousMove=log.pop().lan } while(game.turn()!==human && log.length>0)
+  if(openingBook) {
+    openingBook.active=log.length<openingBook.moves.length && log.every((m,i)=>m.lan===openingBook.moves[i])
+  }
   cursor=log.length
   reply=line('undo')
   reaction=config.id==='alya'?'shy':'joy'
@@ -582,6 +790,7 @@ function restore(item) {
   cancel()
   closeModal()
   clearEgg()
+  openingBook=null
   liveEvalCache.clear()
   config.id=coachId(item.id)
   config.minutes=item.minutes
@@ -747,6 +956,38 @@ function coachSelect(id) {
     introduce(true)
   }
 }
+function openingsModal() {
+  const mode=config.openingMode==='position'?'position':'guided'
+  const items=openingCatalog.map(op=>{
+    const active=config.openingId===op.id
+    return `<button class="record opening-item ${active?'selected':''}" data-action="pick-opening" data-id="${op.id}">
+      <span><b>${op.name}</b> · ${op.eco} · ${op.side==='w'?'Белые':'Чёрные'}<small>${op.line} — ${op.idea}</small></span>
+      ${active?icon('Check'):icon('ChevronRight')}
+    </button>`
+  }).join('')
+  showModal('Тренировка дебюта',`
+    <div class="opening-modes" role="group" aria-label="Режим дебюта">
+      <button type="button" data-action="opening-mode" data-id="guided" aria-pressed="${mode==='guided'}">С 1-го хода</button>
+      <button type="button" data-action="opening-mode" data-id="position" aria-pressed="${mode==='position'}">С позиции дебюта</button>
+    </div>
+    <p>${mode==='guided'?'Тренер отвечает строго по выбранной теории и подсказывает план.':'Партия сразу начнётся после основных ходов дебюта.'}</p>
+    <button class="setting" data-action="pick-opening" data-id="">Обычная партия (без дебюта)${!config.openingId?icon('Check'):''}</button>
+    ${items}`)
+}
+function puzzleListModal() {
+  const groupsHtml=Object.entries(puzzleGroups).map(([key,label])=>{
+    const list=puzzles.map((p,i)=>[p,i]).filter(([p])=>p.group===key)
+    const rows=list.map(([p,i])=>{
+      const ok=solvedPuzzles.has(p.id), cur=i===puzzleIndex
+      return `<button class="record puzzle-item ${cur?'selected':''}" data-action="pick-puzzle" data-n="${i}">
+        <span><b>${p.title}</b> · ${p.rating}<small>${ok?'Решено ✓':'Не решено'}</small></span>
+        ${ok?icon('Check'):icon('ChevronRight')}
+      </button>`
+    }).join('')
+    return `<h3>${label}</h3>${rows}`
+  }).join('')
+  showModal(`Задачи клуба (${solvedPuzzles.size}/${puzzles.length})`, groupsHtml)
+}
 const actions={
   sound() {
     config.sound=!config.sound
@@ -754,9 +995,42 @@ const actions={
     playSound('choose')
   },
   play() {
-    if(phase==='review'||phase==='done') setup()
+    if(phase==='review'||phase==='done'||phase==='puzzle') setup()
     else if(phase==='game') jump(log.length)
     window.scrollTo(0,0)
+  },
+  puzzles() { openPuzzles() },
+  openings: openingsModal,
+  'opening-mode'({id}) {
+    config.openingMode=id==='position'?'position':'guided'
+    save('prefs',config)
+    openingsModal()
+  },
+  'pick-opening'({id}) {
+    config.openingId=id||null
+    save('prefs',config)
+    closeModal()
+    render()
+    playSound('choose')
+  },
+  'puzzle-list': puzzleListModal,
+  'pick-puzzle'({n}) { openPuzzles(+n) },
+  'puzzle-retry'() { openPuzzles(puzzleIndex) },
+  'puzzle-next'() { openPuzzles((puzzleIndex+1)%puzzles.length) },
+  'puzzle-hint'() {
+    if(phase!=='puzzle'||puzzleStatus!=='solving') return
+    const p=puzzles[puzzleIndex]
+    if(puzzleHintStep===0) {
+      puzzleHintStep=1
+      reply=p.coachHint
+      reaction='focus'
+      render()
+    } else {
+      puzzleHintStep=2
+      hint=p.moves[puzzleStep]
+      reply=hintText(game, hint, config.id)
+      render()
+    }
   },
   settings, history, time:timeOptions, talk, ask,
   theme({theme}) { config.theme=theme; refreshSettings(); settings() },
@@ -796,7 +1070,7 @@ const actions={
     const ratio=box && e?.detail ? (e.clientX-box.left)/box.width : cursor/log.length
     jump(Math.round(Math.max(0,Math.min(1,ratio))*log.length))
   },
-  promote({id}) { closeModal(); makeMove(id) },
+  promote({id}) { closeModal(); if(phase==='puzzle') puzzleMove(id); else makeMove(id) },
   flip(){ view=other(view); drawBoard() },
   first:()=>jump(0), last:()=>jump(log.length), prev:()=>jump(cursor-1), next:()=>jump(cursor+1),
   jump:({n})=>jump(+n),
@@ -809,7 +1083,16 @@ const actions={
   retry(){ retry=false; tickAt=performance.now(); render(); search(false) },
   hint(){
     if(phase!=='game'||thinking()||pending) return
-    if(!hint) return search(true)
+    if(!hint) {
+      if(openingBook?.active && log.length<openingBook.moves.length) {
+        beforeHint=reply
+        hint=openingBook.moves[log.length]
+        reply=`По теории «${openingBook.name}»: `+hintText(game,hint,config.id).replace(/^.*?[.!] /,'')
+        render()
+        return
+      }
+      return search(true)
+    }
     hint=''
     reply=beforeHint
     render()

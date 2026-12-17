@@ -21,7 +21,8 @@
       <span>Chess<span>.kawaii</span></span>
     </div>
     <nav aria-label="Разделы">
-      <button data-action="play" class="active"><i data-icon="ChessKnight"></i>Играть</button>
+      <button data-action="play" class="active"><i data-icon="ChessKnight"></i><span>Играть</span></button>
+      <button data-action="puzzles" title="Задачи клуба"><i data-icon="Sparkles"></i><span>Задачи</span></button>
       <button data-action="history" title="Мои партии"><i data-icon="History"></i><span>Мои партии</span></button>
     </nav>
     <div class="toolbar">
@@ -48,7 +49,7 @@
     <div id="setup">
       <div id="coaches" role="group" aria-label="Выбор тренера"></div>
       <div class="side-row">
-        <span>Цвет фигур</span>
+        <button class="opening-pick" type="button" data-action="openings" title="Выбрать дебют для тренировки"><i data-icon="BookOpen"></i><span>Дебют</span></button>
         <div id="sides" role="group" aria-label="Цвет фигур"></div>
       </div>
       <button class="primary" data-action="start"><i data-icon="Play"></i>Начать партию</button>
