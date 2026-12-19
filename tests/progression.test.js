@@ -198,4 +198,25 @@ test('Legacy migration reconstructs stats safely and backup roundtrip rejects ba
   assert.equal(restored.xp, s.xp)
   assert.equal(restored.rating.value, s.rating.value)
   assert.throws(() => importProgressionBackup('{"bad":true}', { catalog }))
+
+  // Corrupted quests inside backup regenerate safely instead of crashing UI.
+  const brokenQuests = JSON.parse(backup)
+  brokenQuests.progression.quests.items = [null, { broken: true }, {}]
+  const healed = importProgressionBackup(JSON.stringify(brokenQuests), { catalog, now: 23000, dateKey: '2026-12-19' })
+  assert.equal(healed.quests.items.length, 3)
+  assert.ok(healed.quests.items.every(q => q.id && q.title && q.target >= 1))
+})
+
+test('Short resign review does not unlock accuracy achievements or inflate bestAccuracy', () => {
+  const s = createEmptyProgression(1000, '2026-12-19')
+  const shortResign = {
+    id: 'sayori', human: 'w', minutes: 0, date: 9001,
+    moves: playLine(['e4', 'e5']),
+    result: { title: 'Вы проиграли', code: '0–1', reason: 'Вы сдались' },
+  }
+  const rev = recordGameReview(s, shortResign, { accuracy: { w: 100, b: 80 } }, { catalog, now: 9002, dateKey: '2026-12-19' })
+  assert.equal(rev.xp, 0)
+  assert.equal(s.stats.bestAccuracy, 0)
+  assert.equal(s.stats.accuracyHistory.length, 0)
+  assert.equal(s.achievements['accuracy-95'], undefined)
 })

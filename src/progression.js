@@ -5,6 +5,9 @@
 import { Chess } from 'chess.js'
 import { createAchievements, evaluateAchievements } from './achievements.js'
 import { advanceQuests, computeActiveStreak, generateDailyQuests, localDateKey, markDayActive } from './quests.js'
+import { averageAccuracy, computeRatingUpdate, levelFromXp, levelTitle, ratingConfidence, xpForNextLevel } from './rating.js'
+
+export { averageAccuracy, computeRatingUpdate, levelFromXp, levelTitle, ratingConfidence, xpForNextLevel }
 
 export const PROGRESSION_VERSION = 1
 export const COACH_ORDER = ['sayori', 'masha', 'natsuki', 'miku', 'yuri', 'kafka', 'teto', 'alya', 'monika']
@@ -20,78 +23,6 @@ export const VALID_PLAYER_NAME = s => typeof s === 'string' && /^[\p{L}\p{M}\d _
 export const VALID_DATA_IMAGE = s => typeof s === 'string' && /^data:image\/(?:png|webp);base64,[a-zA-Z0-9+/]+=*$/.test(s) && s.length < 350000
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
-
-export function xpForNextLevel(level) {
-  const l = Math.max(1, Math.floor(level))
-  return 100 + (l - 1) * 45 + Math.floor(Math.pow(Math.max(0, l - 5), 1.45) * 8)
-}
-
-export function levelTitle(level) {
-  if (level >= 30) return 'Легенда клуба'
-  if (level >= 20) return 'Мастер клуба'
-  if (level >= 15) return 'Стратег'
-  if (level >= 10) return 'Тактик'
-  if (level >= 6) return 'Игрок клуба'
-  if (level >= 3) return 'Любитель'
-  return 'Новичок клуба'
-}
-
-export function levelFromXp(totalXp) {
-  let remaining = Math.max(0, Math.floor(Number(totalXp) || 0))
-  let level = 1
-  let need = xpForNextLevel(level)
-  while (remaining >= need) {
-    remaining -= need
-    level++
-    need = xpForNextLevel(level)
-  }
-  return {
-    level,
-    title: levelTitle(level),
-    current: remaining,
-    next: need,
-    pct: Math.min(100, Math.round((remaining / need) * 100)),
-    total: Math.max(0, Math.floor(Number(totalXp) || 0)),
-  }
-}
-
-export function ratingConfidence(rating) {
-  const games = rating?.games || 0
-  const rd = rating?.rd ?? 260
-  if (games >= 15 || rd <= 95) return { key: 'high', label: 'Высокая', rd }
-  if (games >= 5 || rd <= 165) return { key: 'medium', label: 'Средняя', rd }
-  return { key: 'low', label: 'Низкая (калибровка)', rd }
-}
-
-/** Transparent Glicko-inspired Elo update with explicit assistance damping. */
-export function computeRatingUpdate(rating, { coachElo, score, hints = 0, undos = 0, date = Date.now(), coachId = 'sayori' }) {
-  const current = clamp(Math.round(rating.value || 1000), 400, 2600)
-  const games = Math.max(0, rating.games || 0)
-  const rd = clamp(Math.round(rating.rd || 260), 55, 300)
-  const expected = 1 / (1 + Math.pow(10, (coachElo - current) / 400))
-  const k = games < 10 ? 48 : games < 30 ? 32 : 22
-  const rawDelta = k * (score - expected)
-  const penalty = hints * 0.22 + undos * 0.15
-  let assistFactor = 1
-  if (rawDelta > 0) {
-    assistFactor = penalty <= 0 ? 1 : (hints + undos >= 4 ? 0 : Math.max(0.2, 1 - penalty))
-  } else {
-    assistFactor = penalty <= 0 ? 1 : 1
-  }
-  const delta = Math.round(rawDelta * assistFactor)
-  const nextValue = clamp(current + delta, 400, 2600)
-  const nextRd = Math.max(55, Math.round(rd * 0.91))
-  return {
-    before: current,
-    after: nextValue,
-    delta: nextValue - current,
-    rd: nextRd,
-    expected: Math.round(expected * 100) / 100,
-    k,
-    assistFactor: Math.round(assistFactor * 100) / 100,
-    entry: { date, value: nextValue, delta: nextValue - current, coachId, score, assists: hints + undos },
-  }
-}
 
 export function emptyCoachStat() {
   return { played: 0, wins: 0, losses: 0, draws: 0, bestResult: null, bestAccuracy: null, cleanWins: 0 }
@@ -289,8 +220,18 @@ export function sanitizeProgression(raw, { now = Date.now(), dateKey = localDate
     base.club.finaleAt = raw.club.finaleAt || null
   }
   if (raw.quests && typeof raw.quests === 'object') {
+    const validQuest = q => q && typeof q === 'object' && typeof q.id === 'string' && typeof q.title === 'string' &&
+      typeof q.event === 'string' && ['easy', 'medium', 'hard'].includes(q.diff) &&
+      Number.isFinite(q.target) && q.target >= 1 && Number.isFinite(q.xp) && q.xp >= 0
     base.quests.date = typeof raw.quests.date === 'string' ? raw.quests.date : dateKey
-    base.quests.items = Array.isArray(raw.quests.items) && raw.quests.items.length === 3 ? raw.quests.items : generateDailyQuests(dateKey)
+    base.quests.items = Array.isArray(raw.quests.items) && raw.quests.items.length === 3 && raw.quests.items.every(validQuest)
+      ? raw.quests.items.map(q => ({
+          ...q,
+          progress: Math.max(0, Math.min(q.target, Number(q.progress) || 0)),
+          claimed: !!q.claimed,
+          seenIds: Array.isArray(q.seenIds) ? q.seenIds.filter(x => typeof x === 'string').slice(0, 50) : [],
+        }))
+      : generateDailyQuests(dateKey)
     base.quests.activeDays = Array.isArray(raw.quests.activeDays) ? [...new Set(raw.quests.activeDays)].sort().slice(-180) : []
     base.quests.streak = computeActiveStreak(base.quests.activeDays, dateKey)
     base.quests.bestStreak = Math.max(base.quests.streak, Number(raw.quests.bestStreak) || 0)
@@ -608,18 +549,21 @@ export function recordGameReview(state, entry, review, { catalog, now = Date.now
 
   const coachId = normCoach(entry.id)
   const mv = inspectMoves(entry.moves, human)
+  const eligible = isEligibleGame(entry, mv)
   const levelBefore = levelFromXp(state.xp).level
   markDayActive(state.quests, dateKey)
   state.stats.reviewsDone++
-  state.stats.bestAccuracy = Math.max(state.stats.bestAccuracy, acc)
   const c = state.stats.coaches[coachId]
-  c.bestAccuracy = c.bestAccuracy === null ? acc : Math.max(c.bestAccuracy, acc)
-  state.club.bestAccuracy[coachId] = state.club.bestAccuracy[coachId] == null ? acc : Math.max(state.club.bestAccuracy[coachId], acc)
-  if (state.club.cleared[coachId]) {
-    state.club.cleared[coachId].bestAccuracy = state.club.cleared[coachId].bestAccuracy == null ? acc : Math.max(state.club.cleared[coachId].bestAccuracy, acc)
+  if (eligible) {
+    state.stats.bestAccuracy = Math.max(state.stats.bestAccuracy, acc)
+    c.bestAccuracy = c.bestAccuracy === null ? acc : Math.max(c.bestAccuracy, acc)
+    state.club.bestAccuracy[coachId] = state.club.bestAccuracy[coachId] == null ? acc : Math.max(state.club.bestAccuracy[coachId], acc)
+    if (state.club.cleared[coachId]) {
+      state.club.cleared[coachId].bestAccuracy = state.club.cleared[coachId].bestAccuracy == null ? acc : Math.max(state.club.cleared[coachId].bestAccuracy, acc)
+    }
+    state.stats.accuracyHistory.push({ date: entry.date || now, value: acc, coachId, result: parseGameOutcome(entry).outcome })
+    capArray(state.stats.accuracyHistory, 30)
   }
-  state.stats.accuracyHistory.push({ date: entry.date || now, value: acc, coachId, result: parseGameOutcome(entry).outcome })
-  capArray(state.stats.accuracyHistory, 30)
 
   let xp = 0
   if (mv.userPlies >= 6) {
@@ -629,7 +573,7 @@ export function recordGameReview(state, entry, review, { catalog, now = Date.now
     xp = addXp(state, bonus, `Разбор партии (${acc}%)`, 'review', now)
   }
   const questsCompleted = [
-    ...advanceQuests(state.quests, 'review', { uniqueKey: gKey }),
+    ...(eligible ? advanceQuests(state.quests, 'review', { uniqueKey: gKey }) : []),
     ...(acc >= 80 && mv.userPlies >= 6 ? advanceQuests(state.quests, 'accuracy-80', { uniqueKey: gKey }) : []),
   ]
   const achievements = checkAchievements(state, achCatalog, now)
@@ -714,11 +658,17 @@ export function claimQuestReward(state, questId, { catalog, now = Date.now(), da
   return { ok: true, xp, quest: q, achievements, leveledUp: levelAfter > levelBefore ? levelAfter : null }
 }
 
-export function averageAccuracy(state) {
-  const hist = state.stats.accuracyHistory
-  if (!hist.length) return null
-  const sum = hist.reduce((s, item) => s + item.value, 0)
-  return Math.round((sum / hist.length) * 10) / 10
+export function compactRewardSummary(reward) {
+  if (!reward) return null
+  return {
+    duplicate: !!reward.duplicate,
+    eligible: !!reward.eligible,
+    note: reward.note || '',
+    xp: reward.xp || 0,
+    rating: reward.rating ? { before: reward.rating.before, after: reward.rating.after, delta: reward.rating.delta } : null,
+    clubClearedNow: !!reward.clubClearedNow,
+    achievements: Array.isArray(reward.achievements) ? reward.achievements.map(a => ({ id: a.id, title: a.title })) : [],
+  }
 }
 
 export function clubSummary(state) {
