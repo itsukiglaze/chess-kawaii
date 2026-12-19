@@ -27,6 +27,7 @@
       <button data-action="history" title="Мои партии"><i data-icon="History"></i><span>Мои партии</span></button>
     </nav>
     <div class="toolbar">
+      <button class="tool profile-btn" id="profile-btn" data-action="player-profile" aria-label="Мой профиль" title="Мой профиль"></button>
       <button class="tool" id="sound" data-action="sound" aria-label="Звук"></button>
       <button class="tool" data-action="settings" aria-label="Настройки" title="Настройки"><i data-icon="Settings"></i></button>
     </div>
@@ -57,9 +58,11 @@
     </div>
     <div id="live" hidden></div>
   </aside>
+  <section id="hub" hidden aria-label="Мой профиль и клуб"></section>
 </main>
 <dialog id="modal" aria-labelledby="dialog-title"></dialog>
 <div id="toast" role="status" hidden></div>
+<button type="button" id="award-toast" role="status" hidden data-action="award-open"></button>
 <noscript>Для игры включите JavaScript в браузере.</noscript>
 <script>/*bundle*/</script>
 </body>

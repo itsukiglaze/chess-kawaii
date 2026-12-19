@@ -3,13 +3,17 @@ import {
   Settings, Play, Volume2, VolumeX, History, ChessKnight, Shuffle, Check, Clock3, Infinity as InfinityIcon,
   ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowDownUp, Lightbulb,
   Undo2, Flag, X, Download, RotateCcw, Heart, Sun, BookOpen, CakeSlice, CircleHelp, List,
-  Sparkles, Snowflake, Flower2, Headphones, Music2, Glasses, MessagesSquare, Smile, Pencil, ImagePlus, ChartNoAxesColumn
+  Sparkles, Snowflake, Flower2, Headphones, Music2, Glasses, MessagesSquare, Smile, Pencil, ImagePlus, ChartNoAxesColumn,
+  User, Trophy, Crown, Award, Medal, Star, Flame, Target, Shield, ShieldCheck, Crosshair, Castle,
+  ArrowUpCircle, Eye, Zap, GraduationCap, BookmarkCheck, ListChecks, Calendar, TrendingUp, Lock, Swords, Upload
 } from 'lucide'
 const icons = {
   Settings, Play, Volume2, VolumeX, History, ChessKnight, Shuffle, Check, Clock3, InfinityIcon,
   ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowDownUp, Lightbulb, Undo2,
   Flag, X, Download, RotateCcw, Heart, Sun, BookOpen, CakeSlice, CircleHelp, List,
-  Sparkles, Snowflake, Flower2, Headphones, Music2, Glasses, MessagesSquare, Smile, Pencil, ImagePlus, ChartNoAxesColumn
+  Sparkles, Snowflake, Flower2, Headphones, Music2, Glasses, MessagesSquare, Smile, Pencil, ImagePlus, ChartNoAxesColumn,
+  User, Trophy, Crown, Award, Medal, Star, Flame, Target, Shield, ShieldCheck, Crosshair, Castle,
+  ArrowUpCircle, Eye, Zap, GraduationCap, BookmarkCheck, ListChecks, Calendar, TrendingUp, Lock, Swords, Upload
 }
 export function icon(id, className='') {
   const shapes = icons[id].map(([name, attrs]) =>

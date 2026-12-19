@@ -17,6 +17,7 @@
     "check:finale": "node scripts/check-finale.mjs",
     "check:review": "node scripts/check-review.mjs",
     "check:training": "node scripts/check-training.mjs",
+    "check:progression": "node scripts/check-progression.mjs",
     "check:engine": "node scripts/engine-check.mjs"
   },
   "dependencies": {

@@ -23,7 +23,7 @@ function connect() {
   }
   if (tg.isVersionAtLeast('7.7')) {
     // A downward move on the chessboard should never minimize the game.
-    const syncSwipes = () => document.body.dataset.page === 'setup'
+    const syncSwipes = () => ['setup','profile'].includes(document.body.dataset.page)
       ? tg.enableVerticalSwipes() : tg.disableVerticalSwipes()
     new MutationObserver(syncSwipes).observe(document.body, {attributeFilter:['data-page']})
     syncSwipes()

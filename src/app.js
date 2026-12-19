@@ -12,6 +12,15 @@ import { $, icon, cat, stars, trainers, themes, formats, enableSound, sound, sho
 import { analyzeGame, barFillPercent, formatEval, markClasses, renderEvalGraph, reviewComment, reviewEvalAt, terminalEval, toWhiteEval } from './review.js'
 import { detectOpening, getOpening, openingCourses, openingLines, pickSmartOpening } from './openings.js'
 import { puzzleGroups, puzzles } from './puzzles.js'
+import { createAchievements } from './achievements.js'
+import { localDateKey } from './quests.js'
+import {
+  claimQuestReward, clubSummary, exportProgressionBackup, importProgressionBackup,
+  levelFromXp, loadOrMigrateProgression, recordGameFinished, recordGameReview,
+  recordOpeningEvent, recordPuzzleSolved, syncQuests, unclaimedRewardsCount,
+} from './progression.js'
+import { showClubFinale } from './club-finale.js'
+import { enqueueAwards, escapeHtml, openPlayerEditor, renderHub, renderPlayerAvatar } from './hub.js'
 import licenses from './licenses.js'
 
 // Keep existing local games and preferences after the Chess.kawaii rename.
@@ -30,6 +39,10 @@ config.id=coachId(config.id)
 const archive = load('games',[])
 const solvedPuzzles = new Set(load('puzzles',[]))
 const openingProgress = load('openings',{})
+const achCatalog = createAchievements({ puzzleTotal: puzzles.length, openingTotal: openingLines.length })
+let progression = loadOrMigrateProgression(load('progression', null), { archive, solvedPuzzles, openingProgress, catalog: achCatalog })
+save('progression', progression)
+const saveProgression = () => { save('progression', progression); refreshProfileButton() }
 const engine = new Engine()
 const other = color=>color==='w'?'b':'w'
 const trainer = ()=>trainers[config.id]
@@ -46,7 +59,8 @@ let phase='setup', game=new Chess(), log=[], human='w', view='w', time={}, tickA
   hint='', pending='', reply='', cursor=0, result=null, serial=0, retry=false, egg=0, eggTimer, eggActive=false,
   review=null, reviewSummary=false, reviewProgress={done:0,total:0}, activeRecord=null, evalTimer=null,
   openingBook=null, puzzleIndex=0, puzzleStep=0, puzzleStatus='solving', puzzleHintStep=0, puzzleTimer=null,
-  trainerLine=null, trainerMode='learn', trainerStatus='active', trainerMistakes=0, trainerWrongStreak=0, trainerFilter='all', trainerTimer=null
+  trainerLine=null, trainerMode='learn', trainerStatus='active', trainerMistakes=0, trainerWrongStreak=0, trainerFilter='all', trainerTimer=null,
+  hubTab='profile', achFilter='all', gameHints=0, gameUndos=0, gameTalked=false, clubMatch=false, lastReward=null
 const positionKey = (n = log.length) => log.slice(0, n).map(m => m.lan).join(' ')
 const renderBoard = createBoard({
   onMove: requestMove,
@@ -61,6 +75,16 @@ const clockLabel = ms => {
   const s=Math.max(0,Math.ceil(ms/1000))
   return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`
 }
+function refreshProfileButton() {
+  const el=$('#profile-btn')
+  if(!el) return
+  const lvl=levelFromXp(progression.xp)
+  const claimable=unclaimedRewardsCount(progression)
+  el.innerHTML=`<span class="mini-player-avatar">${renderPlayerAvatar(progression.player)}</span><span class="profile-lvl">Ур. ${lvl.level}</span>${claimable?'<i class="notify-dot" aria-hidden="true"></i>':''}`
+  el.title=`Мой профиль · ${progression.player.name} (Ур. ${lvl.level}, ~${progression.rating.value})`
+  el.setAttribute('aria-label', el.title)
+  el.classList.toggle('active', phase==='profile')
+}
 function refreshSettings() {
   document.body.dataset.theme=config.theme
   const el=$('#sound')
@@ -69,9 +93,10 @@ function refreshSettings() {
   el.setAttribute('aria-label', el.title)
   el.setAttribute('aria-pressed', String(config.sound))
   save('prefs',config)
+  refreshProfileButton()
 }
 function avatar(id,mood='neutral') {
-  return `<span class="avatar ${id}">${id==='me'?cat:portrait(id,mood)}</span>`
+  return `<span class="avatar ${id}">${id==='me'?renderPlayerAvatar(progression.player):portrait(id,mood)}</span>`
 }
 function player(c) {
   const me = c===human
@@ -81,7 +106,7 @@ function player(c) {
     const badge=me ? `${solvedPuzzles.size}/${puzzles.length}` : `${puzzleIndex+1}/${puzzles.length}`
     return `${avatar(me?'me':config.id,boardMood)}
       <div class="player-info">
-        <div class="name">${me?`Вы (${human==='w'?'Белые':'Чёрные'})`:trainer().name}${me?'':`<span class="elo" title="Рейтинг задачи">${p.rating}</span>`}
+        <div class="name">${me?`${escapeHtml(progression.player.name)} (${human==='w'?'Белые':'Чёрные'})`:trainer().name}${me?'':`<span class="elo" title="Рейтинг задачи">${p.rating}</span>`}
           ${active?'<span class="turn-dot"></span>':''}</div>
         <div class="subline">${me?'Решено задач':puzzleGroups[p.group]}</div>
       </div>
@@ -97,7 +122,7 @@ function player(c) {
     const sub=me ? (trainerMode==='learn' ? 'Изучение' : 'По памяти') : trainerLine.courseName
     return `${avatar(me?'me':config.id,boardMood)}
       <div class="player-info">
-        <div class="name">${me?`Вы (${human==='w'?'Белые':'Чёрные'})`:trainer().name}${me?'':`<span class="elo" title="Ошибки в текущей попытке">${trainerMode==='drill'?`Ош: ${trainerMistakes}`:'Теория'}</span>`}
+        <div class="name">${me?`${escapeHtml(progression.player.name)} (${human==='w'?'Белые':'Чёрные'})`:trainer().name}${me?'':`<span class="elo" title="Ошибки в текущей попытке">${trainerMode==='drill'?`Ош: ${trainerMistakes}`:'Теория'}</span>`}
           ${active?'<span class="turn-dot"></span>':''}</div>
         <div class="subline">${sub}</div>
       </div>
@@ -117,7 +142,7 @@ function player(c) {
     : `<div class="clock ${active?'ticking':''}">${icon('Clock3')}${timer}</div>`
   return `${avatar(me?'me':config.id,boardMood)}
     <div class="player-info">
-      <div class="name">${me?'Вы':trainer().name}${me?'':`<span class="elo" title="Примерный рейтинг Эло">${trainer().elo}</span>`}
+      <div class="name">${me?escapeHtml(progression.player.name):trainer().name}${me?`<span class="elo" title="Ориентировочный рейтинг клуба">~${progression.rating.value}</span>`:`<span class="elo" title="Примерный рейтинг Эло">${trainer().elo}</span>`}
         ${active?'<span class="turn-dot"></span>':''}</div>
       ${captured?`<div class="taken">${captured}${score>0?`<b>+${score}</b>`:''}</div>`:''}
     </div>
@@ -245,9 +270,32 @@ function renderSetup() {
 function render(animate=false) {
   document.body.dataset.page=phase
   const playNav=$('nav [data-action="play"]'), openNav=$('nav [data-action="opening-lab"]'), puzzleNav=$('nav [data-action="puzzles"]')
-  if(playNav) playNav.classList.toggle('active', phase!=='puzzle' && phase!=='opening')
+  if(playNav) playNav.classList.toggle('active', !['puzzle','opening','profile'].includes(phase))
   if(openNav) openNav.classList.toggle('active', phase==='opening')
   if(puzzleNav) puzzleNav.classList.toggle('active', phase==='puzzle')
+  const isHub=phase==='profile'
+  const tableEl=$('#table'), panelEl=$('#panel'), hubEl=$('#hub')
+  if(tableEl) tableEl.hidden=isHub
+  if(panelEl) panelEl.hidden=isHub
+  if(hubEl) hubEl.hidden=!isHub
+  refreshProfileButton()
+  if(isHub) {
+    stopFinale()
+    const autoClaimed=syncQuests(progression)
+    if(autoClaimed.length) {
+      save('progression', progression)
+      enqueueAwards({ questsCompleted: autoClaimed.map(x => x.quest) })
+    }
+    const counts={
+      puzzleCount: solvedPuzzles.size,
+      puzzleTotal: puzzles.length,
+      openingSeen: openingLines.filter(l => openingProgress[l.id]?.seen).length,
+      openingMastered: openingLines.filter(l => openingProgress[l.id]?.perfect).length,
+      openingTotal: openingLines.length,
+    }
+    renderHub({ state: progression, tab: hubTab, achFilter, catalog: achCatalog, counts })
+    return
+  }
   $('#live').hidden=phase==='setup'
   $('#setup').hidden=phase!=='setup'
   if(phase==='setup') renderSetup()
@@ -446,15 +494,30 @@ function renderLive() {
       `<button class="primary" data-action="last">К партии ${icon('ChevronsRight')}</button>` :
       `<button class="primary" data-action="hint" ${thinking() || pending?'disabled':''}>${icon('Lightbulb')}${hint?'Скрыть подсказку':'Подсказка'}</button>`}`
   const detected=detectOpening(log.slice(0,cursor))
+  const clubBanner=clubMatch ? `<div class="opening-banner club-match-banner">${icon('Trophy')}<span>Клубный матч · <b>${trainer().name}</b> (${trainer().elo})</span></div>` : ''
   const openingBanner=(openingBook?.active || detected) ? `<div class="opening-banner">${icon('BookOpen')}${
     openingBook?.active
       ? `<span>Тренировка: <b>${openingBook.name}</b> (${Math.min(log.length,openingBook.moves.length)}/${openingBook.moves.length})</span>`
       : `<span>${detected.eco} · <b>${detected.name}</b></span>`
   }</div>` : ''
+  const rewardCard=done && lastReward && !lastReward.duplicate ? (() => {
+    if(!lastReward.eligible) {
+      return `<div class="reward-card muted">${escapeHtml(lastReward.note || 'Короткая партия — опыт и рейтинг не начислены.')}</div>`
+    }
+    const r=lastReward.rating
+    const deltaStr=r ? (r.delta>0?`+${r.delta}`:String(r.delta)) : ''
+    const rCls=r ? (r.delta>0?'up':r.delta<0?'down':'flat') : ''
+    return `<div class="reward-card">
+      <span class="reward-xp">+${lastReward.xp} XP</span>
+      ${r?`<span class="reward-rating ${rCls}">~${r.after} (${deltaStr})</span>`:''}
+      ${lastReward.clubClearedNow?`<span class="reward-club">${icon('Trophy')}Клуб: пройден!</span>`:''}
+      ${lastReward.achievements?.length?`<span class="reward-ach">${icon('Award')}+${lastReward.achievements.length}</span>`:''}
+    </div>`
+  })() : ''
   $('#live').innerHTML=`<section class="notation">
     <div class="move-head">${icon('List')}Ходы <span>${formats[config.minutes]}</span>
       ${done?'':`<button data-action="talk" ${thinking()||pending||past?'disabled':''}>${icon('MessagesSquare')}Поговорить</button>`}</div>
-    ${openingBanner}
+    ${clubBanner}${openingBanner}${rewardCard}
     ${renderReviewCard()}
     <div class="moves">${rows||'<div class="empty">Здесь появятся ходы партии</div>'}</div>
     <div class="nav-moves">
@@ -554,6 +617,12 @@ async function reviewAll() {
       activeRecord.review=resultReview
       save('games', archive)
     }
+    const revReward=recordGameReview(progression, activeRecord || snapshot(), resultReview, { catalog: achCatalog })
+    if(!revReward.duplicate) {
+      saveProgression()
+      enqueueAwards(revReward)
+      if(revReward.xp>0) toast(`Разбор завершён: +${revReward.xp} XP`)
+    }
     pending=''
     render()
   } catch(err) {
@@ -588,6 +657,11 @@ function setup() {
   reviewSummary=false
   activeRecord=null
   openingBook=null
+  gameHints=0
+  gameUndos=0
+  gameTalked=false
+  clubMatch=false
+  lastReward=null
   liveEvalCache.clear()
   reaction='neutral'
   greeting=line('intro')
@@ -634,9 +708,12 @@ function puzzleMove(uci) {
       puzzleStatus='solved'
       solvedPuzzles.add(p.id)
       save('puzzles',[...solvedPuzzles])
+      const pzReward=recordPuzzleSolved(progression, p, { hintStep: puzzleHintStep, solvedTotal: solvedPuzzles.size, catalog: achCatalog })
+      saveProgression()
+      enqueueAwards(pzReward)
       playSound('win')
       reaction='joy'
-      reply=`Решено! ${p.note}`
+      reply=pzReward.xp>0 ? `Решено! (+${pzReward.xp} XP) ${p.note}` : `Решено! ${p.note}`
       render(true)
     } else {
       playSound(game.inCheck()?'check':move.captured?'capture':'move')
@@ -678,6 +755,14 @@ function markOpeningSeen(id) {
   const prev=openingProgress[id] || { drills:0, perfect:false }
   openingProgress[id]={ ...prev, seen:true, lastAt:Date.now() }
   save('openings', openingProgress)
+  const op=getOpening(id)
+  if(op) {
+    const seenTotal=openingLines.filter(l=>openingProgress[l.id]?.seen).length
+    const masteredTotal=openingLines.filter(l=>openingProgress[l.id]?.perfect).length
+    const opReward=recordOpeningEvent(progression, op, 'learn', { seenTotal, masteredTotal, catalog: achCatalog })
+    saveProgression()
+    enqueueAwards(opReward)
+  }
 }
 function buildLineLog(steps) {
   const g=new Chess(), moves=[]
@@ -792,10 +877,15 @@ function finishTrainerLine(lastMove, lastStep) {
     lastAt:Date.now()
   }
   save('openings', openingProgress)
+  const seenTotal=openingLines.filter(l=>openingProgress[l.id]?.seen).length
+  const masteredTotal=openingLines.filter(l=>openingProgress[l.id]?.perfect).length
+  const opReward=recordOpeningEvent(progression, trainerLine, 'drill', { clean, seenTotal, masteredTotal, catalog: achCatalog })
+  saveProgression()
+  enqueueAwards(opReward)
   playSound('win')
   reaction='joy'
   reply=clean
-    ? `Отлично, без единой ошибки! «${trainerLine.name}» (${lastMove.san}: ${lastStep.why}) — линия освоена ★`
+    ? `Отлично, без единой ошибки!${opReward.xp?` (+${opReward.xp} XP)`:''} «${trainerLine.name}» (${lastMove.san}: ${lastStep.why}) — линия освоена ★`
     : `Линия «${trainerLine.name}» пройдена! Ошибок: ${trainerMistakes}. Повтори ещё раз без ошибок или сыграй с тренером.`
   render(true)
 }
@@ -881,13 +971,18 @@ function trainerMove(uci) {
     }, 650)
   }
 }
-function start() {
+function start(opts=null) {
   clearEgg()
   closeModal()
   phase='game'
   review=null
   reviewSummary=false
   activeRecord=null
+  gameHints=0
+  gameUndos=0
+  gameTalked=false
+  clubMatch=Boolean(opts && typeof opts==='object' && opts.club===true)
+  lastReward=null
   liveEvalCache.clear()
   human=config.side==='random'?(Math.random()<0.5?'w':'b'):config.side
   view=human
@@ -1015,8 +1110,10 @@ async function search(forHint) {
     pending=''
     if(forHint) {
       if(lines?.[0]) liveEvalCache.set(positionKey(log.length), toWhiteEval(game.turn(), lines[0]))
+      gameHints++
       reply=hintText(game,best,config.id)
       hint=best
+      saveCurrent()
       render()
     } else makeMove(best)
   } catch(err) {
@@ -1036,6 +1133,7 @@ function undo() {
     openingBook.active=log.length<openingBook.moves.length && log.every((m,i)=>m.lan===openingBook.moves[i])
   }
   cursor=log.length
+  gameUndos++
   reply=line('undo')
   reaction=config.id==='alya'?'shy':'joy'
   tickAt=performance.now()
@@ -1066,7 +1164,10 @@ function tick() {
 }
 setInterval(tick,200)
 function snapshot() {
-  return {id:config.id, human, minutes:config.minutes, time:{...time}, moves:log.map(m=>m.lan),date:Date.now(), result}
+  return {
+    id:config.id, human, minutes:config.minutes, time:{...time}, moves:log.map(m=>m.lan), date:Date.now(), result,
+    hints:gameHints, undos:gameUndos, talked:gameTalked, clubMatch,
+  }
 }
 function saveCurrent() { if(phase==='game') save('current',snapshot()) }
 window.addEventListener('pagehide',saveCurrent)
@@ -1086,6 +1187,10 @@ function finish(winner,reason) {
     code:winner?(winner==='w'?'1–0':'0–1'):'½–½', reason}
   finishedLine=outcomeLine()
   const entry=snapshot()
+  lastReward=recordGameFinished(progression, entry, { hints: gameHints, undos: gameUndos, talked: gameTalked, clubMatch, catalog: achCatalog })
+  entry.reward=lastReward
+  if(lastReward.finaleUnlockedNow) progression.club.finaleSeen=true
+  saveProgression()
   archive.unshift(entry)
   archive.length=Math.min(archive.length,50)
   activeRecord=entry
@@ -1094,9 +1199,13 @@ function finish(winner,reason) {
   save('games',archive)
   save('current',null)
   render(true)
+  enqueueAwards(lastReward)
   playSound(!winner?'end':winner===human?'win':'loss')
   if(winner && config.id==='kafka'){
     kafkaFinale($('#board'),winner===human,()=>playSound('cut'))
+  }
+  if(lastReward.finaleUnlockedNow) {
+    setTimeout(()=>showClubFinale(progression, renderPlayerAvatar, escapeHtml), winner && config.id==='kafka' ? 1800 : 550)
   }
 }
 function restore(item) {
@@ -1120,6 +1229,11 @@ function restore(item) {
   activeRecord=result ? item : null
   review=item.review ?? null
   reviewSummary=!!review
+  gameHints=item.hints || 0
+  gameUndos=item.undos || 0
+  gameTalked=!!item.talked
+  clubMatch=!!item.clubMatch
+  lastReward=item.reward ?? null
   reaction='neutral'
   phase=result?'review':'game'
   previousMove=''
@@ -1176,6 +1290,8 @@ function history() {
 }
 function talk() {
   if(phase!=='game'||thinking()||pending||cursor!==log.length) return
+  gameTalked=true
+  saveCurrent()
   const scene=interactions[config.id]
   specials[config.id]=0
   const mood=currentMood()
@@ -1362,9 +1478,78 @@ const actions={
     playSound('choose')
   },
   play() {
-    if(phase==='review'||phase==='done'||phase==='puzzle'||phase==='opening') setup()
+    if(phase==='review'||phase==='done'||phase==='puzzle'||phase==='opening'||phase==='profile') setup()
     else if(phase==='game') jump(log.length)
     window.scrollTo(0,0)
+  },
+  'player-profile'() {
+    cancel()
+    clearEgg()
+    closeModal()
+    phase='profile'
+    hubTab='profile'
+    render()
+    window.scrollTo(0,0)
+  },
+  'hub-tab'({id}) {
+    cancel()
+    clearEgg()
+    closeModal()
+    phase='profile'
+    hubTab=id || 'profile'
+    render()
+    window.scrollTo(0,0)
+  },
+  'ach-filter'({id}) {
+    achFilter=id || 'all'
+    render()
+  },
+  'edit-player'() {
+    openPlayerEditor(progression, ()=>{ saveProgression(); render() })
+  },
+  'claim-quest'({id}) {
+    const res=claimQuestReward(progression, id, { catalog: achCatalog })
+    if(res.ok) {
+      saveProgression()
+      playSound('win')
+      enqueueAwards(res)
+      render()
+    }
+  },
+  'club-play'({id}) {
+    if(!trainers[id]) return
+    cancel()
+    clearEgg()
+    closeModal()
+    config.id=id
+    config.openingId=null
+    save('prefs', config)
+    game=new Chess()
+    log=[]
+    cursor=0
+    result=null
+    start({ club: true })
+  },
+  'club-finale'() {
+    showClubFinale(progression, renderPlayerAvatar, escapeHtml)
+  },
+  'award-open'() {
+    cancel()
+    clearEgg()
+    closeModal()
+    phase='profile'
+    hubTab='achievements'
+    render()
+    window.scrollTo(0,0)
+  },
+  'export-progress'() {
+    const dateKey=localDateKey()
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([exportProgressionBackup(progression)],{type:'application/json'}))
+    a.download=`Chess.kawaii-progress-${dateKey}.json`
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+    toast('Резервная копия сохранена')
   },
   'opening-lab'() {
     if(phase==='opening' && !$('#modal').open) openingCoursesModal()
@@ -1509,6 +1694,8 @@ const actions={
       if(openingBook?.active && log.length<openingBook.moves.length) {
         beforeHint=reply
         hint=openingBook.moves[log.length]
+        gameHints++
+        saveCurrent()
         reply=`По теории «${openingBook.name}»: `+hintText(game,hint,config.id).replace(/^.*?[.!] /,'')
         render()
         return
@@ -1526,8 +1713,23 @@ document.addEventListener('click',e=>{
   if(config.sound||el.dataset.action==='sound'||el.dataset.id==='sound') enableSound()
   actions[el.dataset.action]?.(el.dataset, e)
 })
+document.addEventListener('change', async e => {
+  const input=e.target.closest('input[data-action-file="import-progress"]')
+  if(!input || !input.files?.[0]) return
+  try {
+    const text=await input.files[0].text()
+    progression=importProgressionBackup(text, { catalog: achCatalog })
+    saveProgression()
+    render()
+    toast('Прогресс восстановлен')
+  } catch(err) {
+    toast(err?.message || 'Не удалось прочитать файл резервной копии')
+  } finally {
+    input.value=''
+  }
+})
 document.addEventListener('keydown',e=>{
-  if($('#modal').open||phase==='setup'||e.target.closest('#board')) return
+  if($('#modal').open||phase==='setup'||phase==='profile'||e.target.closest('#board')) return
   if(e.key==='ArrowLeft') jump(cursor-1)
   if(e.key==='ArrowRight') jump(cursor+1)
 })
